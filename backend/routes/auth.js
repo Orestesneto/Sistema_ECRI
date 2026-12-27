@@ -10,6 +10,7 @@ const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../uti
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { processarFotoPerfil } = require('../utils/foto');
 const { obterConfiguracao } = require('../utils/configuracoes');
+const { transferirVinculosParaUsuario } = require('../utils/acessoMovimentos');
 const { verificarToken } = require('../middleware/auth');
 
 const router = express.Router();
@@ -173,6 +174,7 @@ router.post('/registro', async (req, res) => {
       ]
     );
     if (pessoaExterna) {
+      await transferirVinculosParaUsuario(database, pessoaExterna.id, resultado.lastID);
       await database.run('DELETE FROM pessoas_externas WHERE id = ?', [pessoaExterna.id]);
     }
     await registrarHistorico(resultado.lastID, 'usuario_registrado', {

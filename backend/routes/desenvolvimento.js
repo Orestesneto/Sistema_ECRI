@@ -11,6 +11,8 @@ const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../uti
 const { obterConfiguracao, salvarConfiguracao } = require('../utils/configuracoes');
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { apenasNumeros, cpfValido } = require('../utils/cpf');
+const { MOVIMENTOS_COM_AREA_PROPRIA, mensagemSeParticipaDeOutroMovimento } = require('../utils/acessoMovimentos');
+const { gerarCodigoAtivacao } = require('../utils/credenciaisMovimento');
 const {
   VALOR_BLUSA_UNICA,
   VALOR_BLUSA_MULTIPLA,
@@ -417,6 +419,73 @@ router.put('/blusas/:id/valor', verificarTokenDesenvolvimento, async (req, res) 
   res.status(403).json({ erro: 'O valor da blusa é calculado automaticamente' });
 });
 
+// Dirigentes dos demais movimentos
+router.get('/movimentos/dirigentes', verificarTokenDesenvolvimento, async (req, res) => {
+  try {
+    const dirigentes = await database.all(`
+      SELECT u.id AS usuario_id, u.nome_completo, mp.movimento,
+             CASE WHEN c.senha_hash IS NULL THEN 0 ELSE 1 END AS ativado
+      FROM movimento_participacoes mp
+      JOIN usuarios u ON u.id = mp.usuario_id
+      LEFT JOIN credenciais_movimento c ON c.usuario_id = u.id
+      WHERE mp.perfil = 'equipe_dirigente'
+      ORDER BY mp.movimento, u.nome_completo
+    `);
+    res.json({ movimentos: MOVIMENTOS_COM_AREA_PROPRIA, dirigentes });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ erro: 'Erro ao listar dirigentes dos movimentos' });
+  }
+});
+
+router.post('/movimentos/dirigentes', verificarTokenDesenvolvimento, async (req, res) => {
+  try {
+    const movimento = normalizarMovimentoOrigem(req.body.movimento);
+    if (!MOVIMENTOS_COM_AREA_PROPRIA.includes(movimento)) {
+      return res.status(400).json({ erro: 'Movimento inválido' });
+    }
+
+    const cpf = apenasNumeros(req.body.cpf);
+    const usuario = cpf && await database.get('SELECT id, nome_completo FROM usuarios WHERE cpf = ?', [cpf]);
+    if (!usuario) {
+      return res.status(404).json({ erro: 'Nenhum cadastro com este CPF. A pessoa precisa se cadastrar antes' });
+    }
+
+    const codigo = await database.transaction(async () => {
+      await database.run(
+        `INSERT INTO movimento_participacoes (usuario_id, movimento, perfil, status)
+         VALUES (?, ?, 'equipe_dirigente', 'confirmado')
+         ON CONFLICT (movimento, usuario_id) DO UPDATE SET perfil = excluded.perfil`,
+        [usuario.id, movimento]
+      );
+      return gerarCodigoAtivacao(database, usuario.id);
+    });
+    await registrarHistorico(usuario.id, 'dirigente_movimento_liberado', { movimento, alterado_por: req.dev.usuario });
+    res.status(201).json({ nome_completo: usuario.nome_completo, movimento, codigo });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ erro: 'Erro ao liberar dirigente' });
+  }
+});
+
+router.delete('/movimentos/dirigentes/:movimento/:usuario_id', verificarTokenDesenvolvimento, async (req, res) => {
+  try {
+    const movimento = normalizarMovimentoOrigem(req.params.movimento);
+    const usuarioId = Number(req.params.usuario_id);
+    const resultado = await database.run(
+      `UPDATE movimento_participacoes SET perfil = 'equipista'
+       WHERE movimento = ? AND usuario_id = ? AND perfil = 'equipe_dirigente'`,
+      [movimento, usuarioId]
+    );
+    if (!resultado.changes) return res.status(404).json({ erro: 'Dirigente não encontrado' });
+    await registrarHistorico(usuarioId, 'dirigente_movimento_removido', { movimento, alterado_por: req.dev.usuario });
+    res.json({ mensagem: 'Acesso removido' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ erro: 'Erro ao remover acesso' });
+  }
+});
+
 router.get('/equipes', verificarTokenDesenvolvimento, (req, res) => {
   res.json(EQUIPES);
 });
@@ -599,6 +668,11 @@ router.delete('/usuarios/:usuario_id', verificarTokenDesenvolvimento, async (req
       return res.status(404).json({ erro: 'Usuário não encontrado' });
     }
 
+    const impedimentoExclusao = await mensagemSeParticipaDeOutroMovimento(database, 'usuario', [usuario_id]);
+    if (impedimentoExclusao) {
+      return res.status(409).json({ erro: impedimentoExclusao });
+    }
+
     await registrarUsuarioExcluido(usuario, req.dev.usuario, 'area_exclusiva');
 
     await database.run('UPDATE pagamentos SET confirmado_por = NULL WHERE confirmado_por = ?', [usuario_id]);
@@ -719,6 +793,11 @@ router.delete('/pessoas-externas/:pessoa_id', verificarTokenDesenvolvimento, asy
     const pessoa = await database.get('SELECT * FROM pessoas_externas WHERE id = ?', [pessoa_id]);
     if (!pessoa) {
       return res.status(404).json({ erro: 'Pessoa sem cadastro não encontrada' });
+    }
+
+    const impedimentoExclusao = await mensagemSeParticipaDeOutroMovimento(database, 'externo', [pessoa_id]);
+    if (impedimentoExclusao) {
+      return res.status(409).json({ erro: impedimentoExclusao });
     }
 
     await registrarPessoaExternaExcluida(pessoa, req.dev.usuario, 'area_exclusiva');

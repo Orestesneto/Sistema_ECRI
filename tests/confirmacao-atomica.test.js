@@ -25,6 +25,7 @@ test('confirmação atômica: CPF, falhas intermediárias, repetição e concorr
     '../utils/anoEncontro': { normalizarAnoEncontro: x => x, anoEncontroValido: () => true },
     '../utils/telefone': { normalizarCampoTelefoneContato: x => x, validarTelefoneUnico: async () => ({ valido: true }) },
     '../utils/paroquia': { normalizarParoquia: x => x, paroquiaValida: () => true },
+    '../utils/acessoMovimentos': require('../backend/utils/acessoMovimentos'),
     '../utils/foto': { processarFotoPerfil: async () => ({ fotoPerfil: 'foto' }) },
     '../utils/historico': { registrarHistorico: async () => { if (falhar) throw new Error('falha simulada após INSERT'); } }
   };

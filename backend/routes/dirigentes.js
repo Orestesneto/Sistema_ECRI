@@ -13,6 +13,7 @@ const { validarTelefoneUnico, normalizarTelefoneCelular, normalizarCampoTelefone
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { processarFotoPerfil } = require('../utils/foto');
 const { apenasNumeros, cpfValido } = require('../utils/cpf');
+const { mensagemSeParticipaDeOutroMovimento } = require('../utils/acessoMovimentos');
 const { obterConfiguracao, salvarConfiguracao } = require('../utils/configuracoes');
 const { criarNotificacoesParaUsuarios } = require('../utils/notificacoes');
 const { VALOR_BLUSA_UNICA, normalizarValorBlusa, obterValoresBlusa, recalcularValoresBlusasTodosUsuarios } = require('../utils/precoBlusa');
@@ -940,6 +941,11 @@ router.delete('/usuarios/:usuario_id', verificarToken, verificarPerfil(['equipe_
       .map(item => Number(item.id))
       .filter(id => id && id !== Number(req.usuario.id)))];
 
+    const impedimentoExclusao = await mensagemSeParticipaDeOutroMovimento(database, 'usuario', idsParaExcluir);
+    if (impedimentoExclusao) {
+      return res.status(409).json({ erro: impedimentoExclusao });
+    }
+
     for (const item of usuariosParaExcluir) {
       if (!idsParaExcluir.includes(Number(item.id))) continue;
       await registrarUsuarioExcluidoSeNecessario(item, req.usuario.id, 'equipe_dirigente');
@@ -1179,6 +1185,11 @@ router.delete('/pessoas-externas/:pessoa_id', verificarToken, verificarPerfil(['
     const pessoa = await database.get('SELECT * FROM pessoas_externas WHERE id = ?', [pessoa_id]);
     if (!pessoa) {
       return res.status(404).json({ erro: 'Pessoa sem cadastro não encontrada' });
+    }
+
+    const impedimentoExclusao = await mensagemSeParticipaDeOutroMovimento(database, 'externo', [pessoa_id]);
+    if (impedimentoExclusao) {
+      return res.status(409).json({ erro: impedimentoExclusao });
     }
 
     await registrarPessoaExternaExcluida(pessoa, req.usuario.id, 'equipe_dirigente');

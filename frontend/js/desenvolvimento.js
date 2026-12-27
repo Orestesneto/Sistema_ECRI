@@ -131,6 +131,7 @@ async function carregarDadosAbaDev(idAba) {
         if (idAba === 'painelAbaCarografoDev') await Promise.all([carregarEquipesDev(), carregarCarografoDev()]);
         if (idAba === 'painelBlusasDev') await Promise.all([carregarConfiguracoesDev(), carregarBlusasDev()]);
         if (idAba === 'painelExcluidosDev') await carregarExcluidosDev();
+        if (idAba === 'painelMovimentosDev') await carregarDirigentesMovimentoDev();
     } catch (err) {
         abasDevCarregadas.delete(idAba);
         console.error(err);

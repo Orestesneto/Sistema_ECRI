@@ -34,6 +34,7 @@ const desenvolvimentoRoutes = require('./routes/desenvolvimento');
 const notificacoesRoutes = require('./routes/notificacoes');
 const fotosRoutes = require('./routes/fotos');
 const almoxarifadoRoutes = require('./routes/almoxarifado');
+const movimentosRoutes = require('./routes/movimentos');
 
 app.use('/frontend', express.static(path.join(__dirname, '../frontend')));
 
@@ -46,6 +47,7 @@ app.use('/api/desenvolvimento', desenvolvimentoRoutes);
 app.use('/api/notificacoes', notificacoesRoutes);
 app.use('/api/fotos', fotosRoutes);
 app.use('/api/almoxarifado', almoxarifadoRoutes);
+app.use('/api/movimentos', movimentosRoutes);
 
 app.get('/c/:codigo', async (req, res) => {
   try {

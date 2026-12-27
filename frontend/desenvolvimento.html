@@ -56,9 +56,32 @@
                     <li class="nav-item" role="presentation">
                         <button class="nav-link" id="abaExcluidosDev" data-bs-toggle="tab" data-bs-target="#painelExcluidosDev" type="button" role="tab">Os excluídos</button>
                     </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="abaMovimentosDev" data-bs-toggle="tab" data-bs-target="#painelMovimentosDev" type="button" role="tab">Movimentos</button>
+                    </li>
                 </ul>
 
                 <div class="tab-content">
+                    <div class="tab-pane fade" id="painelMovimentosDev" role="tabpanel">
+                        <h2 class="h5">Dirigentes dos movimentos</h2>
+                        <p class="text-muted">A pessoa já deve ter cadastro. Envie a ela o código gerado: ele vale por 7 dias e serve para criar a senha em <a href="movimento.html">movimento.html</a>.</p>
+                        <form id="formDirigenteMovimentoDev" class="row g-2 align-items-end mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label" for="cpfDirigenteMovimentoDev">CPF</label>
+                                <input class="form-control" id="cpfDirigenteMovimentoDev" inputmode="numeric" required>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label" for="movimentoDirigenteDev">Movimento</label>
+                                <select class="form-select" id="movimentoDirigenteDev" required></select>
+                            </div>
+                            <div class="col-md-3">
+                                <button type="submit" class="btn btn-primary w-100">Gerar código</button>
+                            </div>
+                        </form>
+                        <div class="alert alert-success" id="codigoMovimentoDev" role="status" hidden></div>
+                        <div id="listaDirigentesMovimentoDev"></div>
+                    </div>
+
                     <div class="tab-pane fade show active" id="painelLogsDev" role="tabpanel">
                         <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
                             <h2 class="h5 mb-0">Logs de acoes dos usuarios</h2>
@@ -397,6 +420,7 @@
     <script src="js/paroquia.js"></script>
     <script src="js/telefone-contato.js?v=20260628-toque-fora-ddd"></script>
     <script src="js/desenvolvimento.js?v=20260914-pombo-correio"></script>
+    <script src="js/desenvolvimento-movimentos.js"></script>
     <script src="js/tabelas-responsivas.js?v=20260702-cards-mobile"></script>
 </body>
 </html>

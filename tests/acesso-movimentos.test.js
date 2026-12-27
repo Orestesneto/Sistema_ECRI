@@ -8,7 +8,7 @@ process.env.DATABASE = path.join(pasta, 'teste.db');
 process.env.SKIP_DB_SEED = '1';
 if (!process.env.TESTE_POSTGRES) delete process.env.DATABASE_URL;
 const database = require('../backend/config/database');
-const { filtroPessoasVisiveis, migrarCadastrosParaEcri } = require('../backend/utils/acessoMovimentos');
+const { filtroPessoasVisiveis, transferirVinculosParaUsuario } = require('../backend/utils/acessoMovimentos');
 
 const JOVENS = 'JOVENS EJC CASADOS';
 const ORIGENS = ['EC', 'EJC', 'ECC', JOVENS, 'ECRI', 'EAC'];
@@ -33,16 +33,6 @@ test('acesso aos cadastros compartilhados por movimento', async t => {
     );
   }
 
-  await t.test('antes da migração ninguém fica visível', async () => {
-    assert.deepEqual(await visiveis('ECRI'), []);
-  });
-
-  await t.test('migração vincula todos ao ECRI e pode ser repetida', async () => {
-    const esperado = { cadastros: 12, origens: 12, participacoes: 12 };
-    assert.deepEqual(await migrarCadastrosParaEcri(database), esperado);
-    assert.deepEqual(await migrarCadastrosParaEcri(database), esperado);
-  });
-
   const regras = {
     ECC: ['ECC'],
     EC: ['EC', 'ECC'],
@@ -63,21 +53,26 @@ test('acesso aos cadastros compartilhados por movimento', async t => {
     await database.run("INSERT INTO pessoa_movimentos (usuario_id, movimento) VALUES (?, 'ECC')", [pessoa.id]);
     assert.deepEqual(await visiveis('ECC'), ['ECC', 'EJC']);
     assert.deepEqual(await visiveis('EJC'), ['ECC', 'EJC']);
-    await migrarCadastrosParaEcri(database);
-    assert.deepEqual(await visiveis('ECC'), ['ECC', 'EJC'], 'origem manual foi preservada');
   });
 
-  await t.test('correção da origem no cadastro retira o acesso antigo', async () => {
+  await t.test('correção da origem no cadastro vale na hora', async () => {
     await database.run("UPDATE usuarios SET movimento_origem = 'EC' WHERE nome_completo = 'ECC'");
-    await migrarCadastrosParaEcri(database);
     assert.deepEqual(await visiveis('ECC'), ['EJC']);
   });
 
-  await t.test('status em outro movimento não altera o do ECRI', async () => {
-    const { id } = await database.get("SELECT id FROM usuarios WHERE nome_completo = 'EC'");
-    await database.run("INSERT INTO movimento_participacoes (usuario_id, movimento, status) VALUES (?, 'EC', 'pendente')", [id]);
-    await migrarCadastrosParaEcri(database);
-    const linhas = await database.all('SELECT movimento, status FROM movimento_participacoes WHERE usuario_id = ? ORDER BY movimento', [id]);
-    assert.deepEqual(linhas.map(l => [l.movimento, l.status]), [['EC', 'pendente'], ['ECRI', 'confirmado']]);
+  await t.test('regra removida não volta quando o sistema reinicia', async () => {
+    await database.run("DELETE FROM movimento_acessos WHERE movimento = 'EC' AND origem_visivel = 'ECC'");
+    const { criarTabelasMovimentos } = require('../backend/utils/acessoMovimentos');
+    await criarTabelasMovimentos({ executar: database.run, obter: database.get, usingPostgres: database.usingPostgres });
+    assert.deepEqual(await visiveis('EC', 'externo'), ['EC']);
+  });
+
+  await t.test('vínculos acompanham quem deixa de ser externo', async () => {
+    const externo = await database.get("SELECT id FROM pessoas_externas WHERE nome_completo = 'EAC'");
+    const usuario = await database.get("SELECT id FROM usuarios WHERE nome_completo = 'EAC'");
+    await database.run("INSERT INTO movimento_participacoes (pessoa_externa_id, movimento, status) VALUES (?, 'EAC', 'confirmado')", [externo.id]);
+    await transferirVinculosParaUsuario(database, externo.id, usuario.id);
+    const vinculo = await database.get("SELECT usuario_id, status FROM movimento_participacoes WHERE movimento = 'EAC'");
+    assert.deepEqual([vinculo.usuario_id, vinculo.status], [usuario.id, 'confirmado']);
   });
 });

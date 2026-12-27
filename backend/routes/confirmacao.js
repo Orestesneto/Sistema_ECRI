@@ -8,6 +8,7 @@ const { normalizarAnoEncontro, anoEncontroValido } = require('../utils/anoEncont
 const { registrarHistorico } = require('../utils/historico');
 const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../utils/telefone');
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
+const { transferirVinculosParaUsuario } = require('../utils/acessoMovimentos');
 const { processarFotoPerfil } = require('../utils/foto');
 
 const router = express.Router();
@@ -280,6 +281,8 @@ async function processarConfirmacao(req, res) {
         perfil_preservado: participanteAtual.perfil || null,
         equipe_preservada: participanteAtual.equipe || null
       }, { obrigatorio: true });
+
+      await transferirVinculosParaUsuario(database, dadosToken.id, resultadoUsuario.lastID);
 
       // Mantém o registro de origem para preservar pagamentos e presenças vinculados.
       // CPF, nome e contato atualizados permitem identificar o cadastro já convertido.
