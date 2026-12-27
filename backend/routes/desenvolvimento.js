@@ -7,6 +7,7 @@ const { EQUIPES, normalizarEquipe, equipeValida } = require('../utils/equipes');
 const { normalizarExperienciaPerfil } = require('../utils/experienciaPerfil');
 const { normalizarAnoEncontro, anoEncontroValido } = require('../utils/anoEncontro');
 const { registrarHistorico } = require('../utils/historico');
+const { normalizarMotivosImpedimentoServir } = require('../utils/impedimentoServir');
 const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../utils/telefone');
 const { obterConfiguracao, salvarConfiguracao } = require('../utils/configuracoes');
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
@@ -21,12 +22,6 @@ const {
 } = require('../utils/precoBlusa');
 
 const router = express.Router();
-const MOTIVOS_IMPEDIMENTO_SERVIR = [
-  'Separação do casal',
-  'Não faz parte dos movimentos',
-  'Não tem casamento na Igreja',
-  'Outros'
-];
 
 const DEV_USUARIO = process.env.DEV_USUARIO || (process.env.NODE_ENV === 'production' ? '' : 'orestes.pereira');
 const DEV_SENHA = process.env.DEV_SENHA || (process.env.NODE_ENV === 'production' ? '' : 'neto1991');
@@ -862,30 +857,6 @@ router.delete('/pessoas-externas/:pessoa_id', verificarTokenDesenvolvimento, asy
     res.status(500).json({ erro: 'Erro ao excluir pessoa sem cadastro' });
   }
 });
-
-function normalizarMotivosImpedimentoServir(motivosRecebidos, outroMotivoRecebido) {
-  const motivos = Array.isArray(motivosRecebidos)
-    ? motivosRecebidos.map(item => String(item || '').trim()).filter(Boolean)
-    : [];
-  const motivosValidos = motivos.filter(item => MOTIVOS_IMPEDIMENTO_SERVIR.includes(item));
-  const motivosUnicos = Array.from(new Set(motivosValidos));
-  const outroMotivo = String(outroMotivoRecebido || '').trim();
-
-  if (!motivosUnicos.length) {
-    return { erro: 'Selecione ao menos um motivo' };
-  }
-
-  if (motivosUnicos.includes('Outros') && !outroMotivo) {
-    return { erro: 'Informe o motivo em Outros' };
-  }
-
-  return {
-    dados: {
-      motivos: motivosUnicos,
-      outro: motivosUnicos.includes('Outros') ? outroMotivo : ''
-    }
-  };
-}
 
 function parseDetalhes(valor) {
   if (!valor) return {};

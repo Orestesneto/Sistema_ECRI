@@ -418,6 +418,43 @@ test('área dos movimentos', async t => {
     assert.equal(Number((await database.get('SELECT COUNT(*) AS n FROM movimento_evento_pessoas')).n), 0);
   });
 
+  await t.test('resumo: lista de espera, impedimento e histórico só deste movimento', async () => {
+    const tokenEc = (await entrar('EC')).corpo.token;
+    const url = `/movimentos/pessoas/usuario/${casal}`;
+    const por = (quem, caminho, metodo, dados) => api(url + caminho, { token: quem, metodo, dados });
+    const ver = async quem => (await api('/movimentos/pessoas', { token: quem })).corpo.find(p => p.tipo === 'usuario' && p.id === casal);
+    assert.equal((await por(token, '/impedimento', 'PUT', { impedida: true, motivos: [] })).status, 400);
+    assert.equal((await por(token, '/impedimento', 'PUT', { impedida: true, motivos: ['Outros'] })).status, 400);
+    assert.equal((await por(token, '/impedimento', 'PUT', { impedida: true, motivos: ['Outros'], outro: 'teste' })).status, 200);
+    assert.equal((await por(token, '/lista-espera', 'PUT', { lista_espera: true })).status, 200);
+    let visto = await ver(token);
+    assert.deepEqual([visto.impedida, visto.impedimento.outro, visto.impedimento.cadastrado_por_nome, visto.lista_espera], [true, 'teste', 'DIRIGENTE', true]);
+    assert.equal(visto.status, 'confirmado', 'marcar não muda a participação');
+    assert.equal(visto.equipe, 'Cozinha');
+    const noEc = await ver(tokenEc);
+    assert.deepEqual([noEc.impedida, noEc.impedimento, noEc.lista_espera], [false, null, false]);
+    const noEcri = await database.get('SELECT pessoa_impedida_servir AS i, lista_espera AS l FROM usuarios WHERE id = ?', [casal]);
+    assert.deepEqual([Number(noEcri.i || 0), Number(noEcri.l || 0)], [0, 0]);
+
+    const { corpo: reuniao } = await api('/movimentos/reunioes', { token, metodo: 'POST', dados: { titulo: 'E', data: '2027-01-11', hora: '19:30', local: 'S' } });
+    const naChamada = async () => (await api(`/movimentos/reunioes/${reuniao.id}/presencas`, { token })).corpo.some(p => p.id === casal && p.tipo === 'usuario');
+    assert.equal(await naChamada(), false, 'lista de espera fica fora da chamada');
+    await por(token, '/lista-espera', 'PUT', { lista_espera: false });
+    await por(token, '/impedimento', 'PUT', { impedida: false });
+    assert.equal(await naChamada(), true);
+    visto = await ver(token);
+    assert.deepEqual([visto.impedida, visto.impedimento, visto.lista_espera], [false, null, false]);
+
+    assert.equal((await por(token, '/auditoria')).corpo.edicao.nome, 'DIRIGENTE');
+    assert.deepEqual((await por(tokenEc, '/auditoria')).corpo, { inclusao: null, edicao: null });
+    await database.run("UPDATE movimento_participacoes SET perfil = 'coordenador', equipe = 'Cozinha' WHERE movimento = 'EC' AND usuario_id = (SELECT id FROM usuarios WHERE cpf = ?)", [CPF_DIRIGENTE.EC]);
+    for (const [caminho, dados] of [['/lista-espera', { lista_espera: true }], ['/impedimento', { impedida: true, motivos: ['Outros'], outro: 'x' }]]) {
+      assert.equal((await por(tokenEc, caminho, 'PUT', dados)).status, 403);
+    }
+    await liberar('EC');
+    assert.equal((await api(`/movimentos/pessoas/usuario/${jovem}/lista-espera`, { token, metodo: 'PUT', dados: { lista_espera: true } })).status, 404);
+  });
+
   await t.test('busca pessoas por nome, telefone ou CPF para definir o dirigente', async () => {
     const jose = await criarUsuario('JOSÉ DA CONCEIÇÃO', 'EC', '(83) 98877-6655', { cpf: '15350946056' });
     const semCpf = await criarUsuario('JOSE SEM CPF', 'EC', '83988770000');

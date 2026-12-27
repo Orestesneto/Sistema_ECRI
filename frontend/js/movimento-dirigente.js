@@ -35,14 +35,16 @@ function criarTabela(cabecalho, linhas, rodape) {
 const criarInformacao = texto => criarElemento('div', 'alert alert-info', texto);
 
 function mostrarRelatorio() {
-    const escalados = pessoas.filter(pessoa => pessoa.equipe);
+    // Como no ECRI: a lista de espera entra no total de usuários, mas não nas somas por equipe.
+    const todos = pessoas.filter(pessoa => pessoa.equipe);
+    const escalados = todos.filter(pessoa => !pessoa.lista_espera);
     const peso = pessoa => (ORIGENS_CASAL.includes(pessoa.movimento_origem) ? 2 : 1);
     const somar = lista => lista.reduce((total, pessoa) => total + peso(pessoa), 0);
     const contar = (lista, ...origens) => lista.filter(pessoa => origens.includes(pessoa.movimento_origem)).length;
-    $('totalUsuarios').textContent = escalados.length;
-    $('totalConfirmados').textContent = escalados.filter(pessoa => pessoa.status === 'confirmado').length;
-    $('totalPendentes').textContent = escalados.filter(pessoa => pessoa.status === 'pendente').length;
-    $('totalCoordenadores').textContent = escalados.filter(pessoa => pessoa.perfil === 'coordenador').length;
+    $('totalUsuarios').textContent = todos.length;
+    $('totalConfirmados').textContent = todos.filter(pessoa => pessoa.status === 'confirmado').length;
+    $('totalPendentes').textContent = todos.filter(pessoa => pessoa.status === 'pendente').length;
+    $('totalCoordenadores').textContent = todos.filter(pessoa => pessoa.perfil === 'coordenador').length;
     $('totalPonderado').textContent = somar(escalados);
 
     const resumir = lista => [
@@ -61,9 +63,7 @@ function mostrarRelatorio() {
 }
 
 function verEquipe(equipe) {
-    $('busca').value = '';
-    $('filtroOrigem').value = '';
-    $('filtroStatus').value = 'todos';
+    limparFiltros();
     $('filtroEquipe').value = equipe;
     listar();
     document.getElementById('abaPessoas').click();
@@ -72,6 +72,12 @@ function verEquipe(equipe) {
 function criarFotoPequena(pessoa) {
     const caixa = criarElemento('div', 'foto-pequena');
     caixa.append(criarFoto(pessoa));
+    return caixa;
+}
+
+function criarAcoes(...botoes) {
+    const caixa = criarElemento('div', 'd-flex flex-wrap gap-1');
+    caixa.append(...botoes);
     return caixa;
 }
 
@@ -88,7 +94,10 @@ function mostrarUsuarios() {
             pessoa.perfil ? criarElemento('span', `badge bg-${cores[pessoa.perfil]}`, PERFIS[pessoa.perfil].nome) : '-',
             pessoa.equipe || '-',
             criarElemento('span', `badge bg-${CORES_STATUS[pessoa.status]}`, STATUS[pessoa.status]),
-            criarBotao('Editar / Escalar', 'primary', `Editar ou escalar ${pessoa.nome_completo}`, () => editar(pessoa))
+            criarAcoes(
+                criarBotao('Editar', 'secondary', `Editar ${pessoa.nome_completo}`, () => abrirEdicao(pessoa)),
+                criarBotao('Escalar', 'primary', `Escalar ${pessoa.nome_completo}`, () => abrirEscalar(pessoa))
+            )
         ])
     );
     const navegar = (texto, pagina) => {
@@ -173,7 +182,7 @@ function mostrarEscala() {
 
 function mostrarFaltas() {
     const equipes = (configuracoes.equipes || []).map(equipe => [
-        equipe, pessoas.filter(pessoa => pessoa.equipe === equipe && pessoa.status === 'confirmado')
+        equipe, pessoas.filter(pessoa => pessoa.equipe === equipe && pessoa.status === 'confirmado' && !pessoa.lista_espera)
     ]);
     $('equipesFaltas').replaceChildren(criarTabela(['Equipe', 'Usuários', 'Ação'], equipes.map(([equipe, membros]) => [
         criarElemento('strong', '', equipe), String(membros.length),

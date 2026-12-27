@@ -5,9 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sistema ECRI</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
     <link rel="stylesheet" href="css/style.css">
     <style>dialog:not([open]) { display: none; }
-        #editorFoto > * { width: 160px; height: 160px; flex-basis: 160px; cursor: default; }
+        #resumoFoto > * { width: 160px; height: 160px; margin: 0 auto 1rem; }
+        dialog .modal-body { max-height: 80vh; overflow-y: auto; }
         .foto-pequena > * { width: 40px; height: 40px; flex-basis: 40px; font-size: 1rem; cursor: default; }
     </style>
 </head>
@@ -174,19 +176,39 @@
                         <input type="search" class="form-control" id="busca" placeholder="Pesquisar por nome ou telefone">
                     </div>
                     <div>
-                        <label class="form-label" for="filtroOrigem">Movimento de origem</label>
-                        <select class="form-select" id="filtroOrigem"></select>
+                        <label class="form-label" for="filtroParoquia">Paróquia</label>
+                        <select class="form-select" id="filtroParoquia">
+                            <option value="">Todas</option>
+                            <option value="NOSSA SENHORA DA GUIA">Nossa Senhora da Guia</option>
+                            <option value="SAO PEDRO E SAO PAULO">São Pedro e São Paulo</option>
+                            <option value="OUTRAS">Outras</option>
+                        </select>
                     </div>
                     <div data-perfis="equipe_dirigente">
                         <label class="form-label" for="filtroEquipe">Equipe</label>
                         <select class="form-select" id="filtroEquipe"></select>
                     </div>
                     <div>
+                        <label class="form-label" for="filtroOrigem">Movimento de origem</label>
+                        <select class="form-select" id="filtroOrigem"></select>
+                    </div>
+                    <div>
+                        <label class="form-label" for="filtroMusical">Canta ou toca</label>
+                        <select class="form-select" id="filtroMusical">
+                            <option value="">Todos</option>
+                            <option value="canta">Canta</option>
+                            <option value="toca">Toca instrumento</option>
+                            <option value="canta_toca">Canta e toca</option>
+                            <option value="canta_ou_toca">Canta ou toca</option>
+                        </select>
+                    </div>
+                    <div>
                         <label class="form-label" for="filtroStatus">Status</label>
                         <select class="form-select" id="filtroStatus"></select>
                     </div>
-                    <div class="carografo-total"><span id="total" aria-live="polite"></span></div>
+                    <div><button type="button" class="btn btn-outline-secondary w-100" id="limparFiltros">Limpar</button></div>
                 </div>
+                <div class="carografo-total mt-3"><span id="total" aria-live="polite"></span></div>
                 <div id="pessoas" class="carografo-grid mt-3"></div>
             </div>
 
@@ -231,30 +253,78 @@
         <option value="SAO PEDRO E SAO PAULO"></option>
     </datalist>
 
-    <dialog id="editor" class="modal-content p-0" style="width: min(520px, 94vw);" aria-labelledby="editorNome">
+    <dialog id="resumo" class="modal-content p-0" style="width: min(500px, 94vw);" aria-labelledby="tituloResumo">
         <div class="modal-header">
-            <h5 class="modal-title" id="editorNome"></h5>
+            <h5 class="modal-title" id="tituloResumo">Resumo do Usuário</h5>
+            <button type="button" class="btn-close" id="fecharResumo" aria-label="Fechar"></button>
         </div>
         <div class="modal-body">
-        <div class="d-flex justify-content-center mb-3" id="editorFoto"></div>
-        <form id="formParticipacao" class="mb-4">
-            <label class="form-label" for="editorStatus">Situação</label>
-            <select class="form-select mb-2" id="editorStatus"></select>
-            <div data-perfis="equipe_dirigente">
-                <label class="form-label" for="editorPerfil">Perfil</label>
-                <select class="form-select mb-2" id="editorPerfil"></select>
-                <label class="form-label" for="editorEquipe">Equipe</label>
-                <select class="form-select mb-3" id="editorEquipe"></select>
+            <div class="text-center">
+                <div id="resumoFoto"></div>
+                <h5 class="mb-1" id="resumoNome"></h5>
+                <p class="text-muted mb-3" id="resumoCracha"></p>
             </div>
-            <button class="btn btn-primary" type="submit">Salvar participação</button>
-        </form>
-        <form id="formContato" class="mb-4" data-perfis="equipe_dirigente">
+            <table class="table table-sm"><tbody id="resumoDados"></tbody></table>
+            <div data-perfis="equipe_dirigente">
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="resumoImpedida">
+                    <label class="form-check-label" for="resumoImpedida">Pessoa impedida de servir no encontro</label>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="resumoEspera">
+                    <label class="form-check-label" for="resumoEspera">Adicionar na Lista de Espera</label>
+                </div>
+                <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="resumoCoordenador">
+                    <label class="form-check-label" for="resumoCoordenador">Coordenador</label>
+                </div>
+            </div>
+            <div id="resumoMotivos"></div>
+            <div id="restricoes" class="mb-3"></div>
+            <p class="text-danger" id="resumoErro" role="alert"></p>
+            <div class="d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-outline-secondary" id="verRestricoes">Ver restrições</button>
+                <button type="button" class="btn btn-primary" id="escalarResumo">Escalar</button>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="editor" class="modal-content p-0" style="width: min(500px, 94vw);" aria-labelledby="tituloEditor">
+        <div class="modal-header">
+            <h5 class="modal-title" id="tituloEditor">Escalar Usuário</h5>
+            <button type="button" class="btn-close" id="fecharEditor" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+            <p class="fw-bold" id="editorNome"></p>
+            <form id="formParticipacao">
+                <label class="form-label" for="editorStatus">Status</label>
+                <select class="form-select mb-3" id="editorStatus"></select>
+                <div data-perfis="equipe_dirigente">
+                    <label class="form-label" for="editorPerfil">Perfil</label>
+                    <select class="form-select mb-3" id="editorPerfil"></select>
+                    <label class="form-label" for="editorEquipe">Equipe</label>
+                    <select class="form-select mb-3" id="editorEquipe"></select>
+                </div>
+                <p class="text-danger" id="editorErro" role="alert"></p>
+                <button class="btn btn-primary" type="submit">Confirmar</button>
+            </form>
+        </div>
+    </dialog>
+
+    <dialog id="edicao" class="modal-content p-0" style="width: min(500px, 94vw);" aria-labelledby="tituloEdicao">
+        <div class="modal-header">
+            <h5 class="modal-title" id="tituloEdicao">Editar Perfil do Usuário</h5>
+            <button type="button" class="btn-close" id="fecharEdicao" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+            <p class="fw-bold" id="edicaoNome"></p>
+        <form id="formContato" class="mb-4">
             <label class="form-label" for="editorTelefone">Telefone</label>
             <input class="form-control mb-2" id="editorTelefone" required>
             <label class="form-label" for="editorParoquia">Paróquia</label>
             <input class="form-control mb-2" id="editorParoquia" list="paroquias" required>
             <p class="text-muted small">O contato é compartilhado: a mudança vale para todos os movimentos.</p>
-            <button class="btn btn-outline-primary" type="submit">Salvar contato</button>
+            <button class="btn btn-primary" type="submit">Salvar Alterações</button>
         </form>
         <form id="formResponsavel" class="mb-4" hidden>
             <h3 class="h6">Responsável</h3>
@@ -268,12 +338,51 @@
             </div>
             <button class="btn btn-outline-primary" type="submit">Salvar responsável</button>
         </form>
-        <div id="restricoes" class="mb-3"></div>
-        <p class="text-danger" id="editorErro" role="alert"></p>
-        <div class="d-flex justify-content-between">
-            <button class="btn btn-outline-secondary" id="verRestricoes" type="button">Ver restrições</button>
-            <button class="btn btn-secondary" id="fecharEditor" type="button">Fechar</button>
+            <p class="text-danger" id="edicaoErro" role="alert"></p>
         </div>
+    </dialog>
+
+    <dialog id="impedimento" class="modal-content p-0" style="width: min(500px, 94vw);" aria-labelledby="tituloImpedimento">
+        <div class="modal-header">
+            <h5 class="modal-title" id="tituloImpedimento">Motivo do impedimento</h5>
+            <button type="button" class="btn-close" id="fecharImpedimento" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+            <form id="formImpedimento">
+                <p class="mb-3">Qual motivo dessa pessoa não poder mais servir nos encontros?</p>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="motivoImpedimento" id="motivoSeparacao" value="Separação do casal">
+                    <label class="form-check-label" for="motivoSeparacao">Separação do casal</label>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="motivoImpedimento" id="motivoMovimentos" value="Não faz parte dos movimentos">
+                    <label class="form-check-label" for="motivoMovimentos">Não faz parte dos movimentos</label>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="motivoImpedimento" id="motivoCasamento" value="Não tem casamento na Igreja">
+                    <label class="form-check-label" for="motivoCasamento">Não tem casamento na Igreja</label>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="motivoImpedimento" id="motivoOutros" value="Outros">
+                    <label class="form-check-label" for="motivoOutros">Outros</label>
+                </div>
+                <div id="campoOutroMotivo" hidden>
+                    <label class="form-label" for="outroMotivo">Informe o motivo</label>
+                    <textarea class="form-control mb-3" id="outroMotivo" rows="3" maxlength="300"></textarea>
+                </div>
+                <p class="text-danger" id="impedimentoErro" role="alert"></p>
+                <button class="btn btn-primary" type="submit">Salvar motivo</button>
+            </form>
+        </div>
+    </dialog>
+
+    <dialog id="fotoGrande" class="modal-content p-0" style="width: min(800px, 94vw);" aria-labelledby="tituloFoto">
+        <div class="modal-header">
+            <h5 class="modal-title" id="tituloFoto">Foto do Usuário</h5>
+            <button type="button" class="btn-close" id="fecharFoto" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+            <div class="text-center"><img id="imagemGrande" alt="" style="max-width: 100%; max-height: 70vh; border-radius: 10px;"></div>
         </div>
     </dialog>
 
@@ -357,7 +466,8 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="js/tabelas-responsivas.js?v=20260702-cards-mobile"></script>
     <script src="js/movimento-reunioes.js?v=20261227-abas"></script>
-    <script src="js/movimento-dirigente.js?v=20261227-abas"></script>
-    <script src="js/movimento.js?v=20261227-abas"></script>
+    <script src="js/movimento-resumo.js?v=20261227-resumo"></script>
+    <script src="js/movimento-dirigente.js?v=20261227-resumo"></script>
+    <script src="js/movimento.js?v=20261227-resumo"></script>
 </body>
 </html>

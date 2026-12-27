@@ -5,6 +5,7 @@ const { obterConfiguracao, salvarConfiguracao } = require('../utils/configuracoe
 const { apenasNumeros } = require('../utils/cpf');
 const { EQUIPES } = require('../utils/equipes');
 const { registrarHistorico } = require('../utils/historico');
+const { normalizarMotivosImpedimentoServir } = require('../utils/impedimentoServir');
 const { normalizarAnoEncontro, anoEncontroValido } = require('../utils/anoEncontro');
 const { normalizarMovimentoOrigem, movimentoOrigemCasal } = require('../utils/movimentoOrigem');
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
@@ -21,7 +22,12 @@ const TABELA_POR_TIPO = { usuario: 'usuarios', externo: 'pessoas_externas' };
 const DIRIGENTE = 'equipe_dirigente';
 const COORDENADOR = 'coordenador';
 const EQUIPISTA = 'equipista';
-const STATUS_VALIDOS = ['pendente', 'confirmado', 'negou', 'desistiu'];
+const STATUS_VALIDOS = ['pendente', 'confirmado', 'contato_errado', 'negou', 'desistiu'];
+// Quem ainda não se cadastrou não informou essas respostas.
+const CAMPOS_EXPERIENCIA = {
+  usuario: 'p.toca_instrumento, p.instrumentos, p.canta, p.equipes_servidas',
+  externo: "'' AS toca_instrumento, '' AS instrumentos, '' AS canta, '' AS equipes_servidas"
+};
 const EQUIPES_INICIAIS = EQUIPES.filter(equipe => equipe !== 'SEM EQUIPE');
 
 const rota = acao => async (req, res, next) => {
@@ -110,6 +116,14 @@ async function carregarPessoa(req, res, next) {
   }
 }
 
+function lerJson(texto, padrao) {
+  try {
+    return JSON.parse(texto) || padrao;
+  } catch (err) {
+    return padrao;
+  }
+}
+
 async function obterConfiguracoesMovimento(movimento) {
   const ler = (chave, padrao) => obterConfiguracao(database, `${movimento}:${chave}`, padrao);
   return {
@@ -181,8 +195,9 @@ router.get('/pessoas', exigirPerfil(DIRIGENTE, COORDENADOR), rota(async (req, re
   const buscar = tipo => {
     const filtro = filtroPessoasDoMembro(req, tipo);
     return database.all(
-      `SELECT p.id, p.cpf, p.nome_completo, p.telefone, p.paroquia, p.movimento_origem, p.ano_encontro,
-              mp.status, mp.equipe, mp.perfil,
+      `SELECT p.id, p.cpf, p.nome_completo, p.nome_cracha, p.telefone, p.paroquia, p.movimento_origem, p.ano_encontro,
+              ${CAMPOS_EXPERIENCIA[tipo]},
+              mp.status, mp.equipe, mp.perfil, mp.lista_espera, mp.pessoa_impedida_servir, mp.pessoa_impedida_motivos,
               CASE WHEN COALESCE(p.foto_perfil, '') = '' THEN 0 ELSE 1 END AS tem_foto
        FROM ${TABELA_POR_TIPO[tipo]} p
        LEFT JOIN movimento_participacoes mp ON mp.${COLUNA_POR_TIPO[tipo]} = p.id AND mp.movimento = ?
@@ -192,8 +207,15 @@ router.get('/pessoas', exigirPerfil(DIRIGENTE, COORDENADOR), rota(async (req, re
   };
   const [usuarios, externos] = await Promise.all([buscar('usuario'), buscar('externo')]);
   const linkFoto = (tipo, id) => criarLinkFoto({ tipo, id, usuarioId: req.membro.id, movimento: req.movimento });
-  const formatar = tipo => ({ cpf, tem_foto, ...pessoa }) => ({
-    ...pessoa, tipo, foto: Number(tem_foto) ? linkFoto(tipo, pessoa.id) : '', status: pessoa.status || '', equipe: pessoa.equipe || '', perfil: pessoa.perfil || ''
+  // O motivo do impedimento é só do dirigente.
+  const ehDirigente = req.membro.perfil === DIRIGENTE;
+  const formatar = tipo => ({ cpf, tem_foto, lista_espera, pessoa_impedida_servir, pessoa_impedida_motivos, ...pessoa }) => ({
+    ...pessoa, tipo, foto: Number(tem_foto) ? linkFoto(tipo, pessoa.id) : '',
+    equipes_servidas: lerJson(pessoa.equipes_servidas, []),
+    lista_espera: Boolean(Number(lista_espera)),
+    impedida: Boolean(Number(pessoa_impedida_servir)),
+    impedimento: ehDirigente ? lerJson(pessoa_impedida_motivos, null) : null,
+    status: pessoa.status || '', equipe: pessoa.equipe || '', perfil: pessoa.perfil || ''
   });
   const pessoas = [
     ...usuarios.map(formatar('usuario')),
@@ -250,7 +272,10 @@ router.post('/pessoas', exigirPerfil(DIRIGENTE), rota(async (req, res) => {
     }, { obrigatorio: true });
     return lastID;
   });
-  res.status(201).json({ ...pessoa, id, tipo: 'externo', status: '', equipe: '', perfil: '', foto: '' });
+  res.status(201).json({
+    ...pessoa, nome_cracha: nome, id, tipo: 'externo', equipes_servidas: [], lista_espera: false, impedida: false, impedimento: null,
+    status: '', equipe: '', perfil: '', foto: ''
+  });
 }));
 
 async function salvarContato(req, res, tipo, pessoa) {
@@ -358,6 +383,70 @@ router.put('/pessoas/:tipo/:id/participacao', exigirPerfil(DIRIGENTE, COORDENADO
     tipo_cadastro: req.params.tipo, pessoa_id: req.pessoa.id, perfil, status, equipe
   });
   res.json({ perfil, status, equipe });
+}));
+
+async function salvarMarcacao(req, res, campos, acao, resposta) {
+  const coluna = COLUNA_POR_TIPO[req.params.tipo];
+  const nomes = Object.keys(campos);
+  await database.transaction(async () => {
+    await database.run(
+      `INSERT INTO movimento_participacoes (${coluna}, movimento, ${nomes.join(', ')})
+       VALUES (?, ?, ${nomes.map(() => '?').join(', ')})
+       ON CONFLICT (movimento, ${coluna}) DO UPDATE SET ${nomes.map(nome => `${nome} = excluded.${nome}`).join(', ')}`,
+      [req.pessoa.id, req.movimento, ...Object.values(campos)]
+    );
+    await registrarHistorico(req.membro.id, acao, {
+      movimento: req.movimento, alterado_por: req.membro.id, tipo_cadastro: req.params.tipo, pessoa_id: req.pessoa.id, ...resposta
+    }, { obrigatorio: true });
+  });
+  res.json(resposta);
+}
+
+router.put('/pessoas/:tipo/:id/lista-espera', exigirPerfil(DIRIGENTE), carregarPessoa, rota(async (req, res) => {
+  const marcada = req.body.lista_espera === true;
+  await salvarMarcacao(req, res, { lista_espera: marcada ? 1 : 0 }, 'lista_espera_alterada_por_movimento', { lista_espera: marcada });
+}));
+
+// Vale só neste movimento: não altera o impedimento registrado no ECRI nem nos demais.
+router.put('/pessoas/:tipo/:id/impedimento', exigirPerfil(DIRIGENTE), carregarPessoa, rota(async (req, res) => {
+  const impedida = req.body.impedida === true;
+  let impedimento = null;
+  if (impedida) {
+    const { erro, dados } = normalizarMotivosImpedimentoServir(req.body.motivos, req.body.outro);
+    if (erro) return res.status(400).json({ erro });
+    impedimento = { ...dados, cadastrado_por_id: req.membro.id, cadastrado_por_nome: req.membro.nome_completo };
+  }
+  await salvarMarcacao(
+    req, res, { pessoa_impedida_servir: impedida ? 1 : 0, pessoa_impedida_motivos: impedimento && JSON.stringify(impedimento) },
+    'impedimento_alterado_por_movimento', { impedida, impedimento }
+  );
+}));
+
+// Quem incluiu e quem editou por último, só com as ações deste movimento.
+const ACAO_INCLUSAO = 'pessoa_cadastrada_por_movimento';
+const ACOES_EDICAO = [
+  'contato_editado_por_movimento', 'participacao_alterada_por_movimento', 'responsavel_registrado',
+  'lista_espera_alterada_por_movimento', 'impedimento_alterado_por_movimento'
+];
+router.get('/pessoas/:tipo/:id/auditoria', exigirPerfil(DIRIGENTE, COORDENADOR), carregarPessoa, rota(async (req, res) => {
+  const acoes = [ACAO_INCLUSAO, ...ACOES_EDICAO];
+  const linhas = await database.all(
+    `SELECT h.acao, h.detalhes, h.data_acao, u.nome_completo AS nome
+     FROM historico h LEFT JOIN usuarios u ON u.id = h.usuario_id
+     WHERE h.acao IN (${acoes.map(() => '?').join(', ')}) AND h.detalhes LIKE ? AND h.detalhes LIKE ?
+     ORDER BY h.id DESC`,
+    [...acoes, `%"movimento":"${req.movimento}"%`, `%"pessoa_id":${req.pessoa.id}%`]
+  );
+  const daPessoa = linhas.filter(linha => {
+    const detalhes = lerJson(linha.detalhes, {});
+    return detalhes.movimento === req.movimento && detalhes.pessoa_id === req.pessoa.id
+      && (detalhes.tipo_cadastro || 'externo') === req.params.tipo;
+  });
+  const resumir = linha => (linha ? { nome: linha.nome || '', data: linha.data_acao } : null);
+  res.json({
+    inclusao: resumir(daPessoa.find(linha => linha.acao === ACAO_INCLUSAO)),
+    edicao: resumir(daPessoa.find(linha => linha.acao !== ACAO_INCLUSAO))
+  });
 }));
 
 // Dado de saúde: só de quem está confirmado neste movimento, com registro de quem consultou.

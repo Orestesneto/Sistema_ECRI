@@ -1,7 +1,7 @@
 const API_MOVIMENTOS = `${window.location.origin}/api/movimentos`;
 const CHAVE_TOKEN = 'tokenMovimento';
-const STATUS = { '': 'Sem convite', pendente: 'Pendente', confirmado: 'Confirmado', negou: 'Negou', desistiu: 'Desistiu' };
-const CORES_STATUS = { '': 'secondary', pendente: 'warning', confirmado: 'success', negou: 'danger', desistiu: 'danger' };
+const STATUS = { '': 'Sem convite', pendente: 'Pendente', confirmado: 'Confirmado', contato_errado: 'Contato errado', negou: 'Negou', desistiu: 'Desistiu' };
+const CORES_STATUS = { '': 'secondary', pendente: 'warning', confirmado: 'success', contato_errado: 'dark', negou: 'danger', desistiu: 'secondary' };
 const $ = id => document.getElementById(id);
 
 let pessoas = [];
@@ -9,6 +9,11 @@ let configuracoes = {};
 let atual = null;
 let movimentoAtual = '';
 let perfilAtual = '';
+
+const LOGOS_PAROQUIA = {
+    'nossa senhora da guia': ['assets/logo-nossa-senhora-guia.png', 'Paróquia de Nossa Senhora da Guia'],
+    'sao pedro e sao paulo': ['assets/logo-sao-pedro-sao-paulo.png', 'Paróquia São Pedro e São Paulo']
+};
 
 const PERFIS = {
     equipe_dirigente: { nome: 'Equipe Dirigente', titulo: 'Dashboard da Equipe Dirigente', aba: 'abaRelatorio' },
@@ -142,12 +147,30 @@ function mostrarPessoas() {
     mostrarAbasDirigente();
 }
 
+function paroquiaCombina(paroquia) {
+    const escolhida = $('filtroParoquia').value;
+    if (escolhida === 'OUTRAS') return !LOGOS_PAROQUIA[simplificar(paroquia)];
+    return !escolhida || simplificar(paroquia) === simplificar(escolhida);
+}
+
+function musicaCombina({ canta, toca_instrumento: toca }) {
+    const [cantaSim, tocaSim] = [canta === 'sim', toca === 'sim'];
+    return ({ canta: cantaSim, toca: tocaSim, canta_toca: cantaSim && tocaSim, canta_ou_toca: cantaSim || tocaSim })[$('filtroMusical').value] ?? true;
+}
+
+function limparFiltros() {
+    ['busca', 'filtroParoquia', 'filtroEquipe', 'filtroOrigem', 'filtroMusical'].forEach(id => { $(id).value = ''; });
+    $('filtroStatus').value = 'todos';
+    listar();
+}
+
 function listar() {
     const status = $('filtroStatus').value;
     const origem = $('filtroOrigem').value;
     const equipe = $('filtroEquipe').value;
     const encontradas = filtrarPessoas($('busca').value).filter(pessoa => (status === 'todos' || pessoa.status === status)
-        && (!origem || pessoa.movimento_origem === origem) && (!equipe || pessoa.equipe === equipe));
+        && (!origem || pessoa.movimento_origem === origem) && (!equipe || pessoa.equipe === equipe)
+        && paroquiaCombina(pessoa.paroquia) && musicaCombina(pessoa));
 
     $('total').textContent = encontradas.length === 1 ? '1 pessoa' : `${encontradas.length} pessoas`;
     $('pessoas').replaceChildren(...encontradas.map(criarCartao));
@@ -172,75 +195,69 @@ function criarFoto({ foto, nome_completo: nome }) {
     return imagem;
 }
 
+function criarIcone(classe, titulo) {
+    const icone = criarElemento('span', 'carografo-icone');
+    icone.title = titulo;
+    icone.append(criarElemento('i', `fa-solid ${classe}`));
+    return icone;
+}
+
 // Mesmo cartão do carógrafo do ECRI.
 function criarCartao(pessoa) {
     const cartao = criarElemento('div', 'carografo-item');
-    if (['negou', 'desistiu'].includes(pessoa.status)) cartao.classList.add('carografo-item-removido');
+    const toca = pessoa.toca_instrumento === 'sim';
+    const canta = pessoa.canta === 'sim';
+    const classes = {
+        musical: toca || canta, coordenador: pessoa.perfil === 'coordenador', 'lista-espera': pessoa.lista_espera,
+        removido: !pessoa.equipe && ['negou', 'desistiu'].includes(pessoa.status), impedido: pessoa.impedida
+    };
+    Object.entries(classes).forEach(([nome, vale]) => cartao.classList.toggle(`carografo-item-${nome}`, vale));
     cartao.setAttribute('role', 'button');
     cartao.tabIndex = 0;
-    cartao.addEventListener('click', () => editar(pessoa));
+    cartao.title = 'Clique para abrir o resumo';
+    cartao.addEventListener('click', () => abrirResumo(pessoa));
     cartao.addEventListener('keydown', evento => {
         if (evento.key !== 'Enter' && evento.key !== ' ') return;
         evento.preventDefault();
-        editar(pessoa);
+        abrirResumo(pessoa);
     });
 
-    const info = criarElemento('div', 'carografo-info');
-    if (pessoa.perfil === 'coordenador') cartao.classList.add('carografo-item-coordenador');
+    const coluna = criarElemento('div', 'carografo-foto-coluna');
+    coluna.append(criarFoto(pessoa));
+    const logo = pessoa.tipo === 'usuario' && LOGOS_PAROQUIA[simplificar(pessoa.paroquia)];
+    if (logo) {
+        const imagem = criarElemento('img', 'carografo-paroquia-logo');
+        [imagem.src, imagem.alt] = logo;
+        coluna.append(imagem);
+    }
+
+    const topo = criarElemento('div', 'carografo-topo');
+    const icones = criarElemento('div', 'carografo-icones');
+    if (toca) icones.append(criarIcone('fa-guitar', 'Toca instrumento'));
+    if (canta) icones.append(criarIcone('fa-microphone', 'Canta'));
+    topo.append(criarElemento('strong', '', pessoa.nome_completo), icones);
     const status = criarElemento('div', 'carografo-status');
     status.append(criarElemento('span', `badge bg-${CORES_STATUS[pessoa.status]}`, STATUS[pessoa.status]));
+    const info = criarElemento('div', 'carografo-info');
     info.append(
-        criarElemento('strong', '', pessoa.nome_completo),
-        criarElemento('div', 'carografo-linha', [pessoa.movimento_origem, pessoa.ano_encontro].filter(Boolean).join(' - ')),
-        criarElemento('div', 'carografo-linha', pessoa.telefone),
-        criarElemento('div', 'carografo-equipe', `Equipe: ${pessoa.equipe || 'SEM EQUIPE'}`),
-        status
+        topo,
+        criarElemento('div', 'carografo-linha', `${pessoa.movimento_origem || '-'} - ${pessoa.ano_encontro || '-'}`),
+        criarElemento('div', 'carografo-linha', pessoa.telefone || '-'),
+        criarElemento('div', 'carografo-equipe', `Equipe: ${pessoa.equipe || 'SEM EQUIPE'}`)
     );
-    cartao.append(criarFoto(pessoa), info);
+    if (pessoa.impedida && pessoa.impedimento) {
+        info.append(criarElemento('div', 'carografo-motivo-impedimento', `Motivo: ${textoMotivos(pessoa.impedimento)}`));
+    }
+    info.append(status);
+    cartao.append(coluna, info);
     return cartao;
 }
 
-function editar(pessoa) {
-    atual = pessoa;
-    $('editorNome').textContent = pessoa.nome_completo;
-    $('editorFoto').replaceChildren(criarFoto(pessoa));
-    $('editorStatus').value = pessoa.status || 'pendente';
-    const dirigente = pessoa.perfil === 'equipe_dirigente';
-    $('editorPerfil').replaceChildren(...(dirigente ? ['equipe_dirigente'] : ['equipista', 'coordenador'])
-        .map(item => new Option(PERFIS[item].nome, item)));
-    $('editorPerfil').value = pessoa.perfil || 'equipista';
-    $('editorPerfil').disabled = dirigente;
-    $('editorEquipe').replaceChildren(new Option('Sem equipe', ''), ...(configuracoes.equipes || []).map(item => new Option(item, item)));
-    $('editorEquipe').value = pessoa.equipe;
-    $('editorTelefone').value = pessoa.telefone;
-    $('editorParoquia').value = pessoa.paroquia || '';
-    $('verRestricoes').hidden = pessoa.status !== 'confirmado';
-    $('restricoes').replaceChildren();
-    $('editorErro').textContent = '';
-    $('formResponsavel').hidden = true;
-    if (perfilAtual === 'equipe_dirigente' && movimentoAtual === 'EAC' && pessoa.movimento_origem === 'EAC') mostrarResponsavel(pessoa);
-    if (!$('editor').open) $('editor').showModal();
-}
-
-async function mostrarResponsavel(pessoa) {
-    try {
-        const dados = await chamar(`/pessoas/${pessoa.tipo}/${pessoa.id}/responsavel`);
-        if (atual !== pessoa) return;
-        $('editorResponsavel').value = dados.nome;
-        $('editorTelefoneResponsavel').value = dados.telefone;
-        $('editorAutorizacao').checked = Boolean(dados.autorizado_em);
-        $('formResponsavel').hidden = false;
-    } catch (err) {
-        mostrarErroEditor(err);
-    }
-}
-
-const mostrarErroEditor = err => { $('editorErro').textContent = err.message; };
 const caminhoAtual = () => `/pessoas/${atual.tipo}/${atual.id}`;
 
 async function salvarPessoa(caminho, dados, mensagem) {
     Object.assign(atual, await chamar(`${caminhoAtual()}/${caminho}`, 'PUT', dados));
-    $('editor').close();
+    [$('editor'), $('edicao')].forEach(janela => janela.close());
     mostrarPessoas();
     avisar(mensagem);
 }
@@ -328,7 +345,7 @@ aoEnviar('formParticipacao', () => salvarPessoa('participacao', {
 
 aoEnviar('formContato', () => salvarPessoa('contato', {
     telefone: $('editorTelefone').value, paroquia: $('editorParoquia').value
-}, 'Contato salvo'), mostrarErroEditor);
+}, 'Contato salvo'), mostrarErroEdicao);
 
 aoEnviar('formPerfil', async () => {
     await chamar('/meu-perfil', 'PUT', { telefone: $('perfilTelefone').value, paroquia: $('perfilParoquia').value });
@@ -342,29 +359,15 @@ aoEnviar('formResponsavel', async () => {
         telefone: $('editorTelefoneResponsavel').value,
         autorizado: $('editorAutorizacao').checked
     });
-    $('editor').close();
+    $('edicao').close();
     avisar('Responsável salvo');
-}, mostrarErroEditor);
+}, mostrarErroEdicao);
 
 $('novoMenor').addEventListener('change', () => { $('camposResponsavel').hidden = !$('novoMenor').checked; });
 configurarReunioes();
 configurarAbasDirigente();
 
-document.getElementById('verRestricoes').addEventListener('click', async () => {
-    try {
-        const dados = await chamar(`${caminhoAtual()}/restricoes`);
-        const linhas = [['Médica', dados.restricao_medica], ['Alimentar', dados.restricao_alimentar], ['Medicação', dados.restricao_medicacao]];
-        $('restricoes').replaceChildren(...linhas.map(([rotulo, valor]) => {
-            const linha = document.createElement('div');
-            linha.textContent = `${rotulo}: ${valor || 'não informada'}`;
-            return linha;
-        }));
-    } catch (err) {
-        mostrarErroEditor(err);
-    }
-});
-
-document.getElementById('fecharEditor').addEventListener('click', () => $('editor').close());
+configurarResumo();
 document.getElementById('sair').addEventListener('click', () => { encerrarSessao(); avisar(''); });
 $('movimento').addEventListener('change', mostrarLogoLogin);
 mostrarLogoLogin();
@@ -372,6 +375,9 @@ $('busca').addEventListener('input', listar);
 $('filtroStatus').addEventListener('change', listar);
 $('filtroOrigem').addEventListener('change', listar);
 $('filtroEquipe').addEventListener('change', listar);
+$('filtroParoquia').addEventListener('change', listar);
+$('filtroMusical').addEventListener('change', listar);
+document.getElementById('limparFiltros').addEventListener('click', limparFiltros);
 $('filtroStatus').replaceChildren(new Option('Todos', 'todos'), ...Object.entries(STATUS).map(([valor, nome]) => new Option(nome, valor)));
 $('editorStatus').replaceChildren(...Object.entries(STATUS).filter(([valor]) => valor).map(([valor, nome]) => new Option(nome, valor)));
 

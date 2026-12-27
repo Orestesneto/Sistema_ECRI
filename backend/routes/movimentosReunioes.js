@@ -56,7 +56,7 @@ module.exports = function criarRotasReunioes({ rota, obterConfiguracoesMovimento
        FROM movimento_participacoes mp
        JOIN ${tabela} p ON p.id = mp.${COLUNA_POR_TIPO[tipo]}
        LEFT JOIN movimento_presencas pr ON pr.${COLUNA_POR_TIPO[tipo]} = p.id AND pr.reuniao_id = ?
-       WHERE mp.movimento = ? AND mp.status = 'confirmado' AND (? = '' OR mp.equipe = ?)`,
+       WHERE mp.movimento = ? AND mp.status = 'confirmado' AND COALESCE(mp.lista_espera, 0) = 0 AND (? = '' OR mp.equipe = ?)`,
       [id, movimento, equipe, equipe]
     ).then(linhas => linhas.map(linha => ({
       ...linha, tipo, equipe: linha.equipe || '', presenca: linha.presenca || ''
