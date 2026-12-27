@@ -381,6 +381,43 @@ test('área dos movimentos', async t => {
     assert.equal((await definir('ECRI')).status, 409);
   });
 
+  await t.test('eventos e faltas são do dirigente e ficam isolados por movimento', async () => {
+    const tokenEc = (await entrar('EC')).corpo.token;
+    const ev = (caminho, metodo, dados, quem = token) => api(`/movimentos/eventos${caminho}`, { token: quem, metodo, dados });
+    const dados = { nome: 'ECC 2027', data_evento: '2027-05-01', data_termino: '2027-05-03' };
+    assert.equal((await ev('', 'POST', { ...dados, data_termino: '2027-04-30' })).status, 400);
+    assert.equal((await ev('', 'POST', { ...dados, data_evento: '2027-02-30' })).status, 400);
+    assert.equal((await ev('', 'POST', { ...dados, nome: ' ' })).status, 400);
+    const { status, corpo: evento } = await ev('', 'POST', dados);
+    assert.equal(status, 201);
+    const escalar = (escalacoes, quem) => ev(`/${evento.id}/escalacoes`, 'PUT', { escalacoes }, quem);
+    const item = { tipo: 'usuario', id: casal, papel: 'coordenador' };
+    assert.equal((await escalar([item])).status, 200);
+    assert.equal((await escalar([item, { ...item, id: dirigente, papel: 'equipista' }])).status, 200, 'salvar de novo substitui');
+    for (const ruim of [[{ ...item, id: jovem }], [{ ...item, papel: 'x' }], [item, item], null, [null]]) assert.equal((await escalar(ruim)).status, 400);
+    const [salvo] = (await ev('')).corpo;
+    assert.deepEqual(salvo.escalados.map(e => [e.id, e.papel]).sort(), [[casal, 'coordenador'], [dirigente, 'equipista']].sort());
+    assert.deepEqual((await ev('', 'GET', undefined, tokenEc)).corpo, []);
+    assert.equal((await escalar([], tokenEc)).status, 404);
+    assert.equal((await ev(`/${evento.id}`, 'DELETE', undefined, tokenEc)).status, 404);
+
+    await api(`/movimentos/pessoas/usuario/${casal}/participacao`, { token, metodo: 'PUT', dados: { status: 'confirmado', equipe: 'Cozinha' } });
+    for (const presenca of ['falta', 'falta', 'presente']) {
+      const { corpo } = await api('/movimentos/reunioes', { token, metodo: 'POST', dados: { titulo: 'F', data: '2027-01-10', hora: '19:30', local: 'S' } });
+      assert.equal((await api(`/movimentos/reunioes/${corpo.id}/presencas`, { token, metodo: 'PUT', dados: { presencas: [{ tipo: 'usuario', id: casal, presenca }] } })).status, 200);
+    }
+    const faltas = async quem => (await api('/movimentos/reunioes/faltas', { token: quem })).corpo.find(p => p.tipo === 'usuario' && p.id === casal);
+    assert.deepEqual(await faltas(token), { tipo: 'usuario', id: casal, presentes: 1, justificadas: 0, faltas: 2 });
+    assert.equal(await faltas(tokenEc), undefined);
+
+    await database.run("UPDATE movimento_participacoes SET perfil = 'coordenador', equipe = 'Cozinha' WHERE movimento = 'EC' AND usuario_id = (SELECT id FROM usuarios WHERE cpf = ?)", [CPF_DIRIGENTE.EC]);
+    assert.equal((await ev('', 'GET', undefined, tokenEc)).status, 403, 'coordenador não vê eventos');
+    assert.equal((await api('/movimentos/reunioes/faltas', { token: tokenEc })).status, 403);
+    await liberar('EC');
+    assert.equal((await ev(`/${evento.id}`, 'DELETE')).status, 200);
+    assert.equal(Number((await database.get('SELECT COUNT(*) AS n FROM movimento_evento_pessoas')).n), 0);
+  });
+
   await t.test('busca pessoas por nome, telefone ou CPF para definir o dirigente', async () => {
     const jose = await criarUsuario('JOSÉ DA CONCEIÇÃO', 'EC', '(83) 98877-6655', { cpf: '15350946056' });
     const semCpf = await criarUsuario('JOSE SEM CPF', 'EC', '83988770000');

@@ -2,14 +2,9 @@ const express = require('express');
 const database = require('../config/database');
 const { COLUNA_POR_TIPO } = require('../utils/acessoMovimentos');
 const { registrarHistorico } = require('../utils/historico');
+const { dataValida } = require('../utils/dataValida');
 
 const PRESENCAS_VALIDAS = ['presente', 'falta', 'falta_justificada'];
-
-function dataValida(valor) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
-  const data = new Date(`${valor}T00:00:00Z`);
-  return !Number.isNaN(data.getTime()) && data.toISOString().startsWith(valor);
-}
 
 function lerReuniao(corpo, equipes) {
   const texto = campo => String(corpo[campo] || '').trim();
@@ -82,6 +77,29 @@ module.exports = function criarRotasReunioes({ rota, obterConfiguracoesMovimento
     res.json(reunioes.map(reuniao => ({
       ...reuniao, minha_presenca: reuniao.minha_presenca || '', pode_gerenciar: podeGerenciar(req, reuniao)
     })));
+  }));
+
+  // Totais de cada pessoa nas chamadas deste movimento, para o acompanhamento do dirigente.
+  router.get('/faltas', rota(async (req, res) => {
+    if (!ehDirigente(req)) return res.status(403).json({ erro: 'Acesso negado' });
+    const linhas = await database.all(
+      `SELECT pr.usuario_id, pr.pessoa_externa_id, pr.status, COUNT(*) AS total
+       FROM movimento_presencas pr
+       JOIN movimento_reunioes r ON r.id = pr.reuniao_id
+       WHERE r.movimento = ?
+       GROUP BY pr.usuario_id, pr.pessoa_externa_id, pr.status`,
+      [req.movimento]
+    );
+    const totais = new Map();
+    const campos = { presente: 'presentes', falta: 'faltas', falta_justificada: 'justificadas' };
+    for (const { usuario_id, pessoa_externa_id, status, total } of linhas) {
+      const tipo = usuario_id ? 'usuario' : 'externo';
+      const id = usuario_id || pessoa_externa_id;
+      const pessoa = totais.get(`${tipo}:${id}`) || { tipo, id, presentes: 0, justificadas: 0, faltas: 0 };
+      pessoa[campos[status]] = Number(total);
+      totais.set(`${tipo}:${id}`, pessoa);
+    }
+    res.json([...totais.values()]);
   }));
 
   router.post('/', exigirGestor, rota(async (req, res) => {

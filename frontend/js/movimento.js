@@ -11,7 +11,7 @@ let movimentoAtual = '';
 let perfilAtual = '';
 
 const PERFIS = {
-    equipe_dirigente: { nome: 'Equipe Dirigente', titulo: 'Dashboard da Equipe Dirigente', aba: 'abaPessoas' },
+    equipe_dirigente: { nome: 'Equipe Dirigente', titulo: 'Dashboard da Equipe Dirigente', aba: 'abaRelatorio' },
     coordenador: { nome: 'Coordenador', titulo: 'Dashboard do Coordenador', aba: 'abaPessoas' },
     equipista: { nome: 'Equipista', titulo: 'Dashboard do Equipista', aba: 'abaPerfil' }
 };
@@ -58,6 +58,7 @@ function encerrarSessao() {
     $('pessoas').replaceChildren();
     document.querySelectorAll('dialog[open]').forEach(janela => janela.close());
     limparReunioes();
+    limparAbasDirigente();
     alternarArea(false);
 }
 
@@ -84,6 +85,9 @@ function mostrarConfiguracoes(dados) {
     $('configTaxa').value = dados.valor_taxa.toFixed(2).replace('.', ',');
     $('configBlusa').value = dados.valor_blusa.toFixed(2).replace('.', ',');
     $('configEquipes').value = dados.equipes.join('\n');
+    const filtro = $('filtroEquipe').value;
+    $('filtroEquipe').replaceChildren(new Option('Todas', ''), ...dados.equipes.map(item => new Option(item, item)));
+    $('filtroEquipe').value = dados.equipes.includes(filtro) ? filtro : '';
 }
 
 async function abrirArea() {
@@ -104,12 +108,12 @@ async function abrirArea() {
     mostrarConfiguracoes(sessao.configuracoes);
     $('ajudaCadastro').textContent = `Para quem fez o ${sessao.movimento}. O cadastro também fica visível aos movimentos com acesso ao ${sessao.movimento}.`;
     $('rotuloNovoNome').textContent = sessao.movimento === 'ECC' ? 'Nome do casal (marido e esposa)' : 'Nome completo';
-    [pessoas] = await Promise.all([perfilAtual === 'equipista' ? [] : chamar('/pessoas'), carregarReunioes(), carregarMeuPerfil()]);
+    [pessoas] = await Promise.all([perfilAtual === 'equipista' ? [] : chamar('/pessoas'), carregarReunioes(), carregarMeuPerfil(), carregarEventos()]);
     const origens = [...new Set(pessoas.map(pessoa => pessoa.movimento_origem))].sort();
     $('filtroOrigem').replaceChildren(new Option('Todos', ''), ...origens.map(item => new Option(item, item)));
     alternarArea(true);
     document.getElementById(perfil.aba).click();
-    listar();
+    mostrarPessoas();
 }
 
 async function carregarMeuPerfil() {
@@ -125,15 +129,25 @@ async function carregarMeuPerfil() {
 
 const simplificar = texto => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-function listar() {
-    const busca = simplificar($('busca').value.trim());
+function filtrarPessoas(texto) {
+    const busca = simplificar(texto.trim());
     const numeros = busca.replace(/\D/g, '');
+    return pessoas.filter(pessoa => !busca || simplificar(pessoa.nome_completo).includes(busca)
+        || (numeros && String(pessoa.telefone).replace(/\D/g, '').includes(numeros)));
+}
+
+// Chamar sempre que uma pessoa mudar: atualiza o carógrafo e os totais das outras abas.
+function mostrarPessoas() {
+    listar();
+    mostrarAbasDirigente();
+}
+
+function listar() {
     const status = $('filtroStatus').value;
     const origem = $('filtroOrigem').value;
-    const encontradas = pessoas.filter(pessoa => (status === 'todos' || pessoa.status === status)
-        && (!origem || pessoa.movimento_origem === origem)
-        && (!busca || simplificar(pessoa.nome_completo).includes(busca)
-            || (numeros && String(pessoa.telefone).replace(/\D/g, '').includes(numeros))));
+    const equipe = $('filtroEquipe').value;
+    const encontradas = filtrarPessoas($('busca').value).filter(pessoa => (status === 'todos' || pessoa.status === status)
+        && (!origem || pessoa.movimento_origem === origem) && (!equipe || pessoa.equipe === equipe));
 
     $('total').textContent = encontradas.length === 1 ? '1 pessoa' : `${encontradas.length} pessoas`;
     $('pessoas').replaceChildren(...encontradas.map(criarCartao));
@@ -227,7 +241,7 @@ const caminhoAtual = () => `/pessoas/${atual.tipo}/${atual.id}`;
 async function salvarPessoa(caminho, dados, mensagem) {
     Object.assign(atual, await chamar(`${caminhoAtual()}/${caminho}`, 'PUT', dados));
     $('editor').close();
-    listar();
+    mostrarPessoas();
     avisar(mensagem);
 }
 
@@ -281,6 +295,7 @@ aoEnviar('formConfiguracoes', async () => {
         valor_blusa: $('configBlusa').value,
         equipes: $('configEquipes').value.split('\n')
     }));
+    mostrarPessoas();
     avisar('Configurações salvas');
 });
 
@@ -301,8 +316,8 @@ aoEnviar('formCadastro', async formulario => {
     pessoas.sort((a, b) => a.nome_completo.localeCompare(b.nome_completo, 'pt-BR'));
     formulario.reset();
     $('camposResponsavel').hidden = false;
-    document.getElementById('abaPessoas').click();
-    listar();
+    $('buscaUsuarios').value = pessoa.nome_completo;
+    mostrarPessoas();
     avisar(`${pessoa.nome_completo} cadastrado(a)`);
 });
 
@@ -333,6 +348,7 @@ aoEnviar('formResponsavel', async () => {
 
 $('novoMenor').addEventListener('change', () => { $('camposResponsavel').hidden = !$('novoMenor').checked; });
 configurarReunioes();
+configurarAbasDirigente();
 
 document.getElementById('verRestricoes').addEventListener('click', async () => {
     try {
@@ -355,6 +371,7 @@ mostrarLogoLogin();
 $('busca').addEventListener('input', listar);
 $('filtroStatus').addEventListener('change', listar);
 $('filtroOrigem').addEventListener('change', listar);
+$('filtroEquipe').addEventListener('change', listar);
 $('filtroStatus').replaceChildren(new Option('Todos', 'todos'), ...Object.entries(STATUS).map(([valor, nome]) => new Option(nome, valor)));
 $('editorStatus').replaceChildren(...Object.entries(STATUS).filter(([valor]) => valor).map(([valor, nome]) => new Option(nome, valor)));
 

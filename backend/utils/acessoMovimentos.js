@@ -106,6 +106,29 @@ async function criarTabelasMovimentos({ executar, obter, usingPostgres }) {
   `);
 
   await executar(`
+    CREATE TABLE IF NOT EXISTS movimento_eventos (
+      id ${id},
+      movimento TEXT NOT NULL,
+      nome TEXT NOT NULL,
+      data_evento TEXT NOT NULL,
+      data_termino TEXT NOT NULL,
+      criado_por INTEGER,
+      data_criacao ${data} DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await executar(`
+    CREATE TABLE IF NOT EXISTS movimento_evento_pessoas (
+      id ${id},${pessoa}
+      evento_id INTEGER NOT NULL REFERENCES movimento_eventos(id) ON DELETE CASCADE,
+      papel TEXT NOT NULL,
+      ${umaPessoa},
+      UNIQUE(evento_id, usuario_id),
+      UNIQUE(evento_id, pessoa_externa_id)
+    )
+  `);
+
+  await executar(`
     CREATE TABLE IF NOT EXISTS tentativas_login_movimento (
       id ${id},
       usuario_id INTEGER UNIQUE NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
@@ -152,7 +175,7 @@ function filtroPessoasVisiveis(movimento, tipo, alias) {
 
 // Quando alguém sem cadastro vira usuário, seus vínculos com os movimentos vão junto.
 async function transferirVinculosParaUsuario(database, pessoaExternaId, usuarioId) {
-  for (const tabela of ['pessoa_movimentos', 'movimento_participacoes', 'movimento_presencas', 'responsaveis']) {
+  for (const tabela of ['pessoa_movimentos', 'movimento_participacoes', 'movimento_presencas', 'movimento_evento_pessoas', 'responsaveis']) {
     await database.run(
       `UPDATE ${tabela} SET usuario_id = ?, pessoa_externa_id = NULL WHERE pessoa_externa_id = ?`,
       [usuarioId, pessoaExternaId]

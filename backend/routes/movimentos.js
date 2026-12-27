@@ -12,6 +12,7 @@ const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../uti
 const { COLUNA_POR_TIPO, filtroPessoasVisiveis } = require('../utils/acessoMovimentos');
 const { validarResponsavel, salvarResponsavel } = require('../utils/responsavel');
 const criarRotasReunioes = require('./movimentosReunioes');
+const criarRotasEventos = require('./movimentosEventos');
 const { enviarFoto } = require('../utils/enviarFoto');
 const { assinarSessao, lerSessao, criarLinkFoto, lerLinkFoto, autenticar } = require('../utils/credenciaisMovimento');
 
@@ -164,6 +165,7 @@ router.get('/fotos/:tipo/:id', rota(async (req, res) => {
 
 router.use(verificarMembroMovimento);
 router.use('/reunioes', criarRotasReunioes({ rota, obterConfiguracoesMovimento }));
+router.use('/eventos', exigirPerfil(DIRIGENTE), criarRotasEventos({ rota, filtroPessoasDoMembro }));
 
 router.get('/sessao', rota(async (req, res) => {
   const configuracoes = await obterConfiguracoesMovimento(req.movimento);
