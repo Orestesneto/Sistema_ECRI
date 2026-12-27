@@ -1,5 +1,8 @@
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const { AsyncLocalStorage } = require('async_hooks');
+const transacaoAtual = new AsyncLocalStorage();
+let sqlitePath;
 
 const usingPostgres = Boolean(process.env.DATABASE_URL);
 let sqlite = null;
@@ -22,6 +25,7 @@ if (usingPostgres) {
       ? path.join('/tmp', 'sistema_ecri.db')
       : path.join(__dirname, '../sistema_ecri.db')
   );
+  sqlitePath = dbPath;
 
   sqlite = new sqlite3.Database(dbPath, (err) => {
     if (err) console.error('Erro ao conectar ao banco de dados:', err);
@@ -51,12 +55,12 @@ function prepararSqlPostgres(sql, params = []) {
 
 async function queryPostgres(sql, params = []) {
   const { texto, params: valores } = prepararSqlPostgres(sql, params);
-  return pgPool.query(texto, valores);
+  return (transacaoAtual.getStore() || pgPool).query(texto, valores);
 }
 
 function runSqlite(sql, params = []) {
   return new Promise((resolve, reject) => {
-    sqlite.run(sql, params, function(err) {
+    (transacaoAtual.getStore() || sqlite).run(sql, params, function(err) {
       if (err) reject(err);
       else resolve(this);
     });
@@ -65,7 +69,7 @@ function runSqlite(sql, params = []) {
 
 function getSqlite(sql, params = []) {
   return new Promise((resolve, reject) => {
-    sqlite.get(sql, params, (err, row) => {
+    (transacaoAtual.getStore() || sqlite).get(sql, params, (err, row) => {
       if (err) reject(err);
       else resolve(row);
     });
@@ -74,7 +78,7 @@ function getSqlite(sql, params = []) {
 
 function allSqlite(sql, params = []) {
   return new Promise((resolve, reject) => {
-    sqlite.all(sql, params, (err, rows) => {
+    (transacaoAtual.getStore() || sqlite).all(sql, params, (err, rows) => {
       if (err) reject(err);
       else resolve(rows);
     });
@@ -817,6 +821,29 @@ async function ensureReady() {
 }
 
 module.exports = {
+  transaction: async (acao) => {
+    await ensureReady();
+    const conexao = usingPostgres ? await pgPool.connect() : await new Promise((resolve, reject) => {
+      const db = new (require('sqlite3').Database)(sqlitePath, err => err ? reject(err) : resolve(db));
+    });
+    if (!usingPostgres) conexao.configure('busyTimeout', 15000);
+    try {
+      return await transacaoAtual.run(conexao, async () => {
+        await executar(usingPostgres ? 'BEGIN' : 'BEGIN IMMEDIATE');
+        try {
+          const resultado = await acao();
+          await executar('COMMIT');
+          return resultado;
+        } catch (err) {
+          await executar('ROLLBACK');
+          throw err;
+        }
+      });
+    } finally {
+      if (usingPostgres) conexao.release();
+      else await new Promise((resolve, reject) => conexao.close(err => err ? reject(err) : resolve()));
+    }
+  },
   db: sqlite || pgPool,
   usingPostgres,
   initDb,

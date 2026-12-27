@@ -31,7 +31,12 @@ async function otimizarFotoPerfil(arquivo) {
 
     const arquivoImagem = await prepararArquivoImagemFotoPerfil(arquivo);
     const imagem = await carregarImagemFotoPerfil(arquivoImagem);
-    const canvas = criarCanvasFotoPerfilProporcional(imagem);
+    let canvas;
+    try {
+        canvas = criarCanvasFotoPerfilProporcional(imagem);
+    } finally {
+        if (typeof imagem.close === 'function') imagem.close();
+    }
 
     const fotoComprimida = comprimirCanvasFotoPerfil(canvas);
     if (fotoComprimida) {
@@ -68,16 +73,42 @@ async function prepararArquivoImagemFotoPerfil(arquivo) {
     }
 }
 
-function carregarImagemFotoPerfil(arquivo) {
+async function carregarImagemFotoPerfil(arquivo) {
+    try {
+        return await carregarElementoImagemFotoPerfil(URL.createObjectURL(arquivo), true);
+    } catch (err) {
+        // Alguns seletores de fotos de celulares falham com URLs de objetos.
+    }
+    try {
+        const dataUrl = await new Promise((resolve, reject) => {
+            const leitor = new FileReader();
+            leitor.onload = () => resolve(leitor.result);
+            leitor.onerror = leitor.onabort = () => reject(new Error('Falha ao acessar o arquivo.'));
+            leitor.readAsDataURL(arquivo);
+        });
+        return await carregarElementoImagemFotoPerfil(dataUrl);
+    } catch (err) {
+        // Tenta também o decodificador de bitmaps quando disponível.
+    }
+    if (typeof createImageBitmap === 'function') {
+        try {
+            return await createImageBitmap(arquivo);
+        } catch (err) {
+            // A orientação abaixo também atende arquivos inválidos ou inacessíveis.
+        }
+    }
+    throw new Error('Não foi possível abrir esta foto neste aparelho. Baixe a foto para o celular e selecione novamente pela opção Arquivos. Se continuar, envie outra foto em JPG, PNG ou WEBP.');
+}
+
+function carregarElementoImagemFotoPerfil(url, revogar = false) {
     return new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(arquivo);
         const imagem = new Image();
         imagem.onload = () => {
-            URL.revokeObjectURL(url);
+            if (revogar) URL.revokeObjectURL(url);
             resolve(imagem);
         };
         imagem.onerror = () => {
-            URL.revokeObjectURL(url);
+            if (revogar) URL.revokeObjectURL(url);
             reject(new Error('Nao foi possivel ler a imagem selecionada.'));
         };
         imagem.src = url;

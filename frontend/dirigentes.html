@@ -197,6 +197,9 @@
 
             <!-- Aba Relatório Geral -->
             <div id="relatorio" class="tab-pane fade show active">
+                <div class="d-flex justify-content-end mt-3">
+                    <button type="button" class="btn btn-success" onclick="abrirModalLinksNaoCadastrados()">Mandar link para não cadastrados</button>
+                </div>
                 <div class="row mt-3">
                     <div class="col-md-3">
                         <div class="card text-white bg-primary">
@@ -622,6 +625,33 @@
         </div>
     </div>
 
+    <div class="modal fade" id="modalLinksNaoCadastrados" tabindex="-1" aria-labelledby="tituloLinksNaoCadastrados" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-sm-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="tituloLinksNaoCadastrados">Mandar link para não cadastrados</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted">Pessoas sem cadastro escaladas em uma equipe. Escolha o contato para abrir o WhatsApp com o link de participação.</p>
+                    <div id="listaLinksNaoCadastrados" aria-live="polite"></div>
+                </div>
+                <div class="modal-footer">
+                    <div class="w-100">
+                        <label for="mensagemLinksNaoCadastrados" class="form-label">Mensagem personalizada</label>
+                        <textarea id="mensagemLinksNaoCadastrados" class="form-control" rows="4" aria-describedby="ajudaMensagemLinksNaoCadastrados">Olá [NOME]!
+Você está na equipe [EQUIPE]. Por favor, confirme seus dados no link de participação:
+[LINK]</textarea>
+                        <div id="ajudaMensagemLinksNaoCadastrados" class="form-text">Use [NOME], [LINK] e [EQUIPE] para inserir os dados de cada pessoa na mensagem.</div>
+                        <div id="statusMensagemNaoCadastrados" class="small mt-2" role="status" aria-live="polite"></div>
+                    </div>
+                    <button type="button" id="btnSalvarMensagemNaoCadastrados" class="btn btn-primary" onclick="salvarMensagemNaoCadastrados()">Salvar mensagem</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade" id="modalAcompanhamentoSituacao" tabindex="-1">
         <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">
@@ -955,7 +985,7 @@
     <script src="js/foto-perfil.js?v=20260813-40960-bytes-supabase"></script>
     <script src="js/restricoes-sim-nao.js?v=20260626"></script>
     <script src="js/notificacoes.js?v=20260702-notificacoes"></script>
-    <script src="js/dirigentes.js?v=20260916-configuracao-precos"></script>
+    <script src="js/dirigentes.js?v=20261022-salvar-mensagem"></script>
     <script src="js/tabelas-responsivas.js?v=20260702-cards-mobile"></script>
 </body>
 </html>

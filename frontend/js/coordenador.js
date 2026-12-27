@@ -1091,15 +1091,75 @@ function observarFotosLazyCoordenador(container = document) {
     fotos.forEach(foto => observer.observe(foto));
 }
 
+function obterNomeCrachaRelatorioEscrita(pessoa) {
+    const nomeCompleto = String(pessoa.nome_completo || '').trim().replace(/\s+/g, ' ');
+    const nomeCracha = String(pessoa.nome_cracha || '').trim().replace(/\s+/g, ' ');
+    const movimento = String(pessoa.movimento_origem || '').trim().toUpperCase();
+    if (!['ECRI', 'EC', 'EJC'].includes(movimento)) return nomeCracha || nomeCompleto;
+    const partes = nomeCompleto.split(' ').filter(Boolean);
+    const preposicoes = ['DE', 'DA', 'DO', 'DAS', 'DOS'];
+    if (nomeCracha && normalizarTextoFiltroCoordenador(nomeCracha) !== normalizarTextoFiltroCoordenador(nomeCompleto)) {
+        const partesCracha = nomeCracha.split(' ');
+        const prefixoCompleto = partes.slice(0, partesCracha.length).join(' ');
+        if (preposicoes.includes(partesCracha[partesCracha.length - 1].toUpperCase())
+            && normalizarTextoFiltroCoordenador(nomeCracha) === normalizarTextoFiltroCoordenador(prefixoCompleto)) {
+            let limite = partesCracha.length;
+            while (limite < partes.length && preposicoes.includes(partes[limite - 1].toUpperCase())) limite++;
+            return partes.slice(0, limite).join(' ');
+        }
+        return nomeCracha;
+    }
+    let limite = Math.min(2, partes.length);
+    while (limite < partes.length && preposicoes.includes(partes[limite - 1].toUpperCase())) limite++;
+    return partes.slice(0, limite).join(' ');
+}
+
+function formatarPlanilhaCarografoEscrita(worksheet, linhas) {
+    const larguras = [42, 28, 22, 30, 20, 38, 38, 32];
+    worksheet['!cols'] = larguras.map(wch => ({ wch }));
+    worksheet['!autofilter'] = { ref: `A1:H${linhas.length + 1}` };
+    worksheet['!rows'] = [{ hpt: 32 }];
+
+    for (let linha = 0; linha <= linhas.length; linha++) {
+        let altura = 30;
+        for (let coluna = 0; coluna < larguras.length; coluna++) {
+            const endereco = XLSX.utils.encode_cell({ r: linha, c: coluna });
+            const celula = worksheet[endereco] || (worksheet[endereco] = { t: 's', v: '' });
+            const cabecalho = linha === 0;
+            const coordenador = !cabecalho && linhas[linha - 1]['Perfil de acesso'] === 'Coordenador';
+            celula.s = {
+                font: { name: 'Calibri', sz: 11, bold: cabecalho || coordenador, color: { rgb: cabecalho ? 'FFFFFF' : '243247' } },
+                fill: { patternType: 'solid', fgColor: { rgb: cabecalho ? '35358B' : coordenador ? 'E8E8F7' : linha % 2 === 0 ? 'F2F5F9' : 'FFFFFF' } },
+                alignment: { vertical: 'center', horizontal: cabecalho || coluna === 2 || coluna === 4 ? 'center' : 'left', wrapText: true },
+                border: { bottom: { style: 'thin', color: { rgb: cabecalho ? '35358B' : 'DCE2EA' } } },
+                numFmt: '@'
+            };
+            if (!cabecalho) {
+                if (coluna === 3) celula.v = String(celula.v || '').replace(/\s*\|\s*/g, '\n');
+                const quantidadeLinhas = String(celula.v || '').split('\n')
+                    .reduce((total, texto) => total + Math.max(1, Math.ceil(texto.length / (larguras[coluna] - 3))), 0);
+                altura = Math.max(altura, quantidadeLinhas * 16 + 12);
+            }
+        }
+        if (linha > 0) worksheet['!rows'][linha] = { hpt: altura };
+    }
+}
+
+function incluirPessoaRelatorioEscrita(usuario) {
+    if (usuarioSemEquipeCoordenador(usuario) || Number(usuario.lista_espera || 0) !== 0) return false;
+    if (['negou', 'desistiu'].includes(usuario.status)) return false;
+    return usuario.status === 'confirmado' || usuario.tipo_cadastro === 'externo';
+}
+
 function baixarRelatorioCarografoEscritaExcel() {
     if (typeof XLSX === 'undefined') {
         mostrarAlerta('alertaCoordenador', 'Biblioteca de Excel não carregada. Verifique a internet e tente novamente.', 'warning');
         return;
     }
 
-    const pessoas = carografoEscritaCache.filter(usuario => usuario.status === 'confirmado' && !usuarioSemEquipeCoordenador(usuario));
+    const pessoas = carografoEscritaCache.filter(incluirPessoaRelatorioEscrita);
     if (!pessoas.length) {
-        mostrarAlerta('alertaCoordenador', 'Nenhum usuário confirmado para exportar.', 'warning');
+        mostrarAlerta('alertaCoordenador', 'Nenhum participante escalado para exportar.', 'warning');
         return;
     }
 
@@ -1117,28 +1177,28 @@ function baixarRelatorioCarografoEscritaExcel() {
             .sort(ordenarPorPerfilRelatorioCoordenador)
             .map(pessoa => ({
                 'Nome completo': pessoa.nome_completo || '',
-                'Nome do crachá': pessoa.nome_cracha || '',
+                'Nome no crachá': obterNomeCrachaRelatorioEscrita(pessoa),
                 'Movimento de origem': pessoa.movimento_origem || '',
                 'Telefone para contato': pessoa.telefone || '',
-                'Perfil de acesso': formatarPerfilAcessoCoordenador(pessoa.perfil)
+                'Perfil de acesso': formatarPerfilAcessoCoordenador(pessoa.perfil),
+                'Restrição médica': pessoa.restricao_medica || '',
+                'Restrição alimentar': pessoa.restricao_alimentar || '',
+                'Paróquia': pessoa.paroquia || ''
             }));
 
         const worksheet = XLSX.utils.json_to_sheet(linhas, {
             header: [
                 'Nome completo',
-                'Nome do crachá',
+                'Nome no crachá',
                 'Movimento de origem',
                 'Telefone para contato',
-                'Perfil de acesso'
+                'Perfil de acesso',
+                'Restrição médica',
+                'Restrição alimentar',
+                'Paróquia'
             ]
         });
-        worksheet['!cols'] = [
-            { wch: 34 },
-            { wch: 24 },
-            { wch: 20 },
-            { wch: 22 },
-            { wch: 18 }
-        ];
+        formatarPlanilhaCarografoEscrita(worksheet, linhas);
 
         XLSX.utils.book_append_sheet(workbook, worksheet, nomeAbaExcelCoordenador(equipe, workbook.SheetNames));
     });

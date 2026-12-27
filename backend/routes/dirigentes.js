@@ -1,4 +1,5 @@
 ﻿const express = require('express');
+const { filtrarExternosJaCadastrados } = require('../utils/cadastroParticipantes');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const database = require('../config/database');
@@ -439,6 +440,27 @@ router.put('/meu-perfil', verificarToken, verificarPerfil(['equipe_dirigente']),
   } catch (err) {
     console.error(err);
     res.status(500).json({ erro: 'Erro ao atualizar perfil' });
+  }
+});
+
+router.get('/mensagem-nao-cadastrados', verificarToken, verificarPerfil(['equipe_dirigente']), async (req, res) => {
+  try {
+    res.json({ mensagem: await obterConfiguracao(database, 'mensagem_nao_cadastrados', '') });
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao carregar mensagem salva' });
+  }
+});
+
+router.put('/mensagem-nao-cadastrados', verificarToken, verificarPerfil(['equipe_dirigente']), async (req, res) => {
+  const mensagem = req.body.mensagem;
+  if (typeof mensagem !== 'string' || !mensagem.trim() || mensagem.length > 10000) {
+    return res.status(400).json({ erro: 'Informe uma mensagem de até 10.000 caracteres.' });
+  }
+  try {
+    await salvarConfiguracao(database, 'mensagem_nao_cadastrados', mensagem);
+    res.json({ mensagem: 'Mensagem salva com sucesso!' });
+  } catch (err) {
+    res.status(500).json({ erro: 'Erro ao salvar mensagem' });
   }
 });
 
@@ -946,14 +968,14 @@ router.get('/acompanhamento-faltas/equipes', verificarToken, verificarPerfil(['e
   try {
     const equipesCadastradas = EQUIPES.filter(equipe => !equipeSemEquipe(equipe));
     const usuarios = await database.all(`
-      SELECT id, cpf, email, telefone, equipe
+      SELECT id, cpf, nome_completo, email, telefone, equipe
       FROM usuarios
       WHERE equipe IS NOT NULL
         AND UPPER(TRIM(equipe)) <> 'SEM EQUIPE'
         AND status = 'confirmado'
     `);
     const externos = await database.all(`
-      SELECT id, cpf, '' AS email, telefone, equipe
+      SELECT id, cpf, nome_completo, '' AS email, telefone, equipe
       FROM pessoas_externas
       WHERE equipe IS NOT NULL
         AND UPPER(TRIM(equipe)) <> 'SEM EQUIPE'
@@ -963,7 +985,7 @@ router.get('/acompanhamento-faltas/equipes', verificarToken, verificarPerfil(['e
     const excluidos = await database.all('SELECT usuario_id, dados FROM usuarios_excluidos');
     const assinaturasExcluidos = montarAssinaturasExcluidos(excluidos);
 
-    const totalPorEquipe = [...usuarios, ...externos].reduce((acc, usuario) => {
+    const totalPorEquipe = [...usuarios, ...filtrarExternosJaCadastrados(usuarios, externos)].reduce((acc, usuario) => {
       const usuarioExcluido = montarAssinaturasUsuarioExclusao(usuario)
         .some(assinatura => assinaturasExcluidos.has(assinatura));
       if (usuarioExcluido) return acc;
@@ -1022,7 +1044,7 @@ router.get('/acompanhamento-faltas/equipes/:equipe', verificarToken, verificarPe
       .filter(usuario => !montarAssinaturasUsuarioExclusao(usuario)
         .some(assinatura => assinaturasExcluidos.has(assinatura)))
       .map(trocarFotoPorUrl(req, 'usuario'));
-    const externosConfirmados = externos.map(trocarFotoPorUrl(req, 'externo'));
+    const externosConfirmados = filtrarExternosJaCadastrados(usuariosAtivos, externos).map(trocarFotoPorUrl(req, 'externo'));
 
     res.json({
       equipe,

@@ -127,8 +127,18 @@ async function carregarConfirmacao() {
     }
 }
 
+let envioConfirmacaoEmAndamento = false;
+let linkConfirmacaoIndisponivel = false;
+
 document.getElementById('formConfirmacao')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (envioConfirmacaoEmAndamento || linkConfirmacaoIndisponivel) return;
+    envioConfirmacaoEmAndamento = true;
+    const botaoEnvio = document.getElementById('btnEnviarConfirmacao');
+    if (botaoEnvio) botaoEnvio.disabled = true;
+    try {
+
+    if (mostrarCamposPendentesConfirmacao()) return;
 
     const fotoArquivo = document.getElementById('confirmacaoFoto').files[0];
     let fotoPerfil = fotoPerfilAtualConfirmacao;
@@ -303,6 +313,11 @@ document.getElementById('formConfirmacao')?.addEventListener('submit', async (e)
             mostrarAlerta(modoDesistencia ? 'Atualizacao de dados enviada com sucesso!' : 'Confirmacao enviada com sucesso!', 'success');
             document.getElementById('formConfirmacao').style.display = 'none';
         } else {
+            if (response.status === 401) {
+                linkConfirmacaoIndisponivel = true;
+                mostrarAlerta(data.erro || 'Este link não está disponível. Solicite um novo link à equipe dirigente.', 'warning');
+                return;
+            }
             if (erroTelefoneConfirmacao(data.erro)) {
                 mostrarErroTelefoneConfirmacao(data.erro, isCasal ? 'confirmacaoTelefoneEsposa' : 'confirmacaoTelefone');
                 return;
@@ -313,6 +328,10 @@ document.getElementById('formConfirmacao')?.addEventListener('submit', async (e)
     } catch (err) {
         mostrarAlerta('Erro ao enviar confirmação.', 'danger');
         console.error(err);
+    }
+    } finally {
+        envioConfirmacaoEmAndamento = false;
+        if (botaoEnvio) botaoEnvio.disabled = linkConfirmacaoIndisponivel;
     }
 });
 
@@ -485,6 +504,40 @@ function movimentoOrigemCasal(movimento) {
 
 function paraCaixaAlta(valor) {
     return String(valor || '').toLocaleUpperCase('pt-BR');
+}
+
+function mostrarCamposPendentesConfirmacao() {
+    const form = document.getElementById('formConfirmacao');
+    const pendentes = new Map();
+    form.querySelectorAll('.is-invalid').forEach(campo => campo.classList.remove('is-invalid'));
+    form.querySelectorAll('[required]').forEach(campo => {
+        if (campo.disabled || !campo.getClientRects().length) return;
+        const grupo = campo.type === 'radio';
+        const vazio = grupo
+            ? !Array.from(form.elements).some(item => item.name === campo.name && item.checked)
+            : !campo.value.trim();
+        if (!vazio) return;
+        const rotulo = (grupo ? campo.closest('.mb-3') : campo.parentElement)
+            ?.querySelector('.form-label')?.textContent.trim() || campo.name || campo.id;
+        pendentes.set(rotulo, campo);
+        campo.classList.add('is-invalid');
+    });
+    const foto = document.getElementById('confirmacaoFoto');
+    if (!foto.files.length && !fotoPerfilAtualConfirmacao) {
+        pendentes.set('Foto de perfil', foto);
+        foto.classList.add('is-invalid');
+    }
+    if (!pendentes.size) return false;
+    mostrarAlerta('Preencha os campos obrigatórios abaixo:', 'warning');
+    const lista = document.createElement('ul');
+    lista.className = 'mb-0 mt-2 fw-bold';
+    pendentes.forEach((campo, rotulo) => {
+        const item = document.createElement('li');
+        item.textContent = rotulo;
+        lista.appendChild(item);
+    });
+    document.getElementById('alertaConfirmacao').appendChild(lista);
+    return true;
 }
 
 function mostrarAlerta(mensagem, tipo) {

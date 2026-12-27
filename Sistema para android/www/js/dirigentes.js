@@ -1611,13 +1611,31 @@ function ordenarPessoaCarografo(a, b) {
 }
 
 function obterPessoasCarografo() {
+    const normalizarNome = valor => String(valor || '').normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toUpperCase();
+    const extrairTelefones = valor => String(valor || '').split('|')
+        .map(parte => parte.replace(/\D/g, ''))
+        .map(numero => numero.length === 10 ? numero.slice(0, 2) + '9' + numero.slice(2) : numero)
+        .filter(numero => /^\d{11}$/.test(numero));
+    const mesmoCadastro = (usuario, pessoa) => {
+        const cpfUsuario = String(usuario.cpf || '').replace(/\D/g, '');
+        const cpfPessoa = String(pessoa.cpf || '').replace(/\D/g, '');
+        if (cpfUsuario && cpfPessoa) return cpfUsuario === cpfPessoa;
+        const nome = normalizarNome(usuario.nome_completo);
+        if (!nome || nome !== normalizarNome(pessoa.nome_completo)) return false;
+        const telefones = extrairTelefones(usuario.telefone);
+        return extrairTelefones(pessoa.telefone).some(numero => telefones.includes(numero));
+    };
+    // O externo convertido permanece no banco para preservar pagamentos e presen?as.
     return [
         ...usuariosCache,
-        ...pessoasExternasCache.map(pessoa => ({
-            ...pessoa,
-            perfil: pessoa.perfil || 'sem_cadastro',
-            origem_cadastro: 'externo'
-        }))
+        ...pessoasExternasCache
+            .filter(pessoa => !usuariosCache.some(usuario => mesmoCadastro(usuario, pessoa)))
+            .map(pessoa => ({
+                ...pessoa,
+                perfil: pessoa.perfil || 'sem_cadastro',
+                origem_cadastro: 'externo'
+            }))
     ];
 }
 

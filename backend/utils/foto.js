@@ -1,6 +1,6 @@
 const TAMANHO_MAXIMO_FOTO_SALVA_BYTES = 40 * 1024;
 const TIPOS_FOTO_PERMITIDOS = ['image/jpeg', 'image/png', 'image/webp'];
-const { enviarImagemSupabase, ehUrlImagem } = require('./supabaseStorage');
+const { ehUrlImagem } = require('./supabaseStorage');
 
 function tamanhoFotoBase64Bytes(fotoPerfil) {
   const base64 = String(fotoPerfil || '').split(',')[1] || '';
@@ -34,25 +34,10 @@ function normalizarFotoPerfil(fotoPerfil, { obrigatoria = false } = {}) {
   return { fotoPerfil };
 }
 
-async function processarFotoPerfil(fotoPerfil, { obrigatoria = false, prefixo = 'usuarios' } = {}) {
-  const validacao = normalizarFotoPerfil(fotoPerfil, { obrigatoria });
-  if (validacao.erro || !validacao.fotoPerfil || ehUrlImagem(validacao.fotoPerfil)) {
-    return validacao;
-  }
-
-  try {
-    const enviada = await enviarImagemSupabase(validacao.fotoPerfil, { prefixo });
-    if (!enviada.configurado) {
-      return { erro: 'O armazenamento de imagens esta temporariamente indisponivel. Tente novamente.' };
-    }
-    if (!enviada.url || !ehUrlImagem(enviada.url)) {
-      return { erro: 'Nao foi possivel salvar a foto no armazenamento de imagens. Tente novamente.' };
-    }
-    return { fotoPerfil: enviada.url };
-  } catch (err) {
-    console.error('Erro ao salvar foto no Supabase Storage:', err.message || err);
-    return { erro: 'Nao foi possivel salvar a foto no armazenamento de imagens. Tente novamente.' };
-  }
+async function processarFotoPerfil(fotoPerfil, { obrigatoria = false } = {}) {
+  // As rotas persistem a imagem compactada no campo foto_perfil do banco.
+  // URLs já cadastradas continuam válidas, sem exigir um novo upload.
+  return normalizarFotoPerfil(fotoPerfil, { obrigatoria });
 }
 
 module.exports = {

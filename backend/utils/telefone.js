@@ -106,6 +106,7 @@ async function validarTelefoneUnico(database, telefone, movimentoOrigem, opcoes 
 }
 
 module.exports = {
+  extrairTelefonesContato,
   validarTelefoneUnico,
   normalizarTelefoneCelular,
   normalizarCampoTelefoneContato

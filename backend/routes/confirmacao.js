@@ -16,6 +16,22 @@ function lerToken(token) {
   return jwt.verify(token, process.env.JWT_SECRET);
 }
 
+function responderErroConfirmacao(res, err, operacao) {
+  if (err.name === 'TokenExpiredError') {
+    return res.status(401).json({ codigo: 'LINK_EXPIRADO', erro: 'Este link de participação expirou. Solicite um novo link à equipe dirigente.' });
+  }
+  if (['JsonWebTokenError', 'NotBeforeError'].includes(err.name)) {
+    return res.status(401).json({ codigo: 'LINK_INVALIDO', erro: 'Este link de participação é inválido. Abra o link completo recebido no WhatsApp ou solicite um novo à equipe dirigente.' });
+  }
+  if (err.code === '23505' || err.code === 'SQLITE_CONSTRAINT') {
+    return res.status(409).json({ erro: 'CPF ou contato já cadastrado. Nenhuma alteração foi salva nesta tentativa.' });
+  }
+  console.error(`Erro ao ${operacao} confirmação:`, err);
+  return res.status(500).json({ codigo: 'ERRO_CONFIRMACAO', erro: operacao === 'carregar'
+    ? 'Não foi possível carregar os dados. Tente abrir este mesmo link novamente em instantes.'
+    : 'Não foi possível salvar a confirmação. Seus campos foram mantidos na tela. Tente novamente em instantes.' });
+}
+
 function linkJaUtilizado(status) {
   return ['confirmado', 'negou', 'desistiu'].includes(status);
 }
@@ -76,12 +92,11 @@ router.get('/:token', async (req, res) => {
 
     res.json({ ...participante, tipo_cadastro: dadosToken.tipo });
   } catch (err) {
-    res.status(401).json({ erro: 'Link inválido ou expirado' });
+    return responderErroConfirmacao(res, err, 'carregar');
   }
 });
 
-router.put('/:token', async (req, res) => {
-  try {
+async function processarConfirmacao(req, res) {
     const dadosToken = lerToken(req.params.token);
     const tabela = dadosToken.tipo === 'externo' ? 'pessoas_externas' : 'usuarios';
     const {
@@ -113,6 +128,27 @@ router.put('/:token', async (req, res) => {
       return res.json({
         confirmacao_concluida: true,
         mensagem: 'Seus dados e sua participação já foram atualizados com sucesso.'
+      });
+    }
+
+    const obrigatorios = [
+      ['Nome completo', nome_completo], ['Nome para o crachá', nome_cracha],
+      ['Telefone WhatsApp', telefone], ['Paróquia', paroquia],
+      ['Você toca algum instrumento?', toca_instrumento], ['Você canta?', canta],
+      ['Movimento de origem', movimento_origem], ['Ano do encontro', ano_encontro],
+      ['Participação', status], ['Foto de perfil', foto_perfil]
+    ];
+    if (dadosToken.tipo === 'externo') {
+      obrigatorios.push(['CPF', cpf], ['Data de nascimento', data_nascimento]);
+    }
+    if (toca_instrumento === 'sim') obrigatorios.push(['Quais instrumentos?', instrumentos]);
+    const camposPendentes = obrigatorios
+      .filter(([, valor]) => valor == null || !String(valor).trim())
+      .map(([rotulo]) => rotulo);
+    if (camposPendentes.length) {
+      return res.status(400).json({
+        erro: `Preencha os campos obrigatórios: ${camposPendentes.join('; ')}.`,
+        campos_pendentes: camposPendentes
       });
     }
 
@@ -162,8 +198,12 @@ router.put('/:token', async (req, res) => {
     const participanteAtual = await database.get(`
       SELECT status, equipe, perfil, evento_id, lista_espera,
              pessoa_impedida_servir, pessoa_impedida_motivos
-      FROM ${tabela} WHERE id = ?
+      FROM ${tabela} WHERE id = ?${database.usingPostgres ? ' FOR UPDATE' : ''}
     `, [dadosToken.id]);
+
+    if (await tokenConfirmacaoJaUtilizado(dadosToken)) {
+      return res.json({ confirmacao_concluida: true, mensagem: 'Seus dados e sua participação já foram atualizados com sucesso.' });
+    }
 
     if (!participanteAtual) {
       return res.status(404).json({ erro: 'Participante não encontrado' });
@@ -171,6 +211,13 @@ router.put('/:token', async (req, res) => {
 
     if (!dadosToken.jti && linkJaUtilizado(participanteAtual.status)) {
       return res.status(403).json({ erro: 'Este link de confirmação já foi utilizado' });
+    }
+
+    if (dadosToken.tipo === 'externo') {
+      const cpfExistente = await database.get('SELECT id FROM usuarios WHERE cpf = ?', [cpfNumeros]);
+      if (cpfExistente) {
+        return res.status(400).json({ erro: 'CPF já cadastrado' });
+      }
     }
 
     const telefoneUnico = await validarTelefoneUnico(database, telefoneNormalizado, movimentoOrigem, {
@@ -189,11 +236,6 @@ router.put('/:token', async (req, res) => {
     const statusFinal = participanteAtual.status === 'contato_errado' ? 'pendente' : status;
 
     if (dadosToken.tipo === 'externo') {
-      const cpfExistente = await database.get('SELECT id FROM usuarios WHERE cpf = ?', [cpfNumeros]);
-      if (cpfExistente) {
-        return res.status(400).json({ erro: 'CPF já cadastrado' });
-      }
-
       const senhaHash = await bcrypt.hash(nascimentoNumeros, 10);
       const emailTemporario = `${cpfNumeros}@sem-cadastro.ecri.local`;
 
@@ -237,9 +279,19 @@ router.put('/:token', async (req, res) => {
         status: statusFinal,
         perfil_preservado: participanteAtual.perfil || null,
         equipe_preservada: participanteAtual.equipe || null
-      });
+      }, { obrigatorio: true });
 
-      await database.run('DELETE FROM pessoas_externas WHERE id = ?', [dadosToken.id]);
+      // Mantém o registro de origem para preservar pagamentos e presenças vinculados.
+      // CPF, nome e contato atualizados permitem identificar o cadastro já convertido.
+      await database.run(
+        `UPDATE pessoas_externas
+         SET nome_completo = ?, nome_cracha = ?, telefone = ?, cpf = ?,
+             data_nascimento = ?, movimento_origem = ?, ano_encontro = ?,
+             paroquia = ?, foto_perfil = ?, status = ?
+         WHERE id = ?`,
+        [nomeCompleto, nomeCracha, telefoneNormalizado, cpfNumeros, nascimentoNumeros,
+          movimentoOrigem, anoEncontro, paroquiaNormalizada, fotoPerfil, statusFinal, dadosToken.id]
+      );
     } else {
       await database.run(
         `UPDATE usuarios
@@ -270,14 +322,27 @@ router.put('/:token', async (req, res) => {
       await registrarHistorico(dadosToken.id, 'participacao_confirmada', {
         origem: 'link_usuario',
         status: statusFinal
-      });
+      }, { obrigatorio: true });
     }
 
     await marcarTokenConfirmacaoUtilizado(dadosToken);
 
-    res.json({ mensagem: 'Confirmação enviada com sucesso' });
+    return res.json({ mensagem: 'Confirmação enviada com sucesso' });
+}
+
+router.put('/:token', async (req, res) => {
+  try {
+    const resultado = await database.transaction(async () => {
+      const resposta = {
+        statusCode: 200,
+        status(codigo) { this.statusCode = codigo; return this; },
+        json(payload) { return { codigo: this.statusCode, payload }; }
+      };
+      return processarConfirmacao(req, resposta);
+    });
+    return res.status(resultado.codigo).json(resultado.payload);
   } catch (err) {
-    res.status(401).json({ erro: 'Link inválido ou expirado' });
+    return responderErroConfirmacao(res, err, 'salvar');
   }
 });
 

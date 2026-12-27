@@ -13,3 +13,6 @@ build/
 .vercel
 .env*
 inserir_pessoas_externas_corrigido.sql
+
+# Copias do banco com dados pessoais
+backups/

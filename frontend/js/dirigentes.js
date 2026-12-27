@@ -1703,13 +1703,31 @@ function ordenarPessoaCarografo(a, b) {
 }
 
 function obterPessoasCarografo() {
+    const normalizarNome = valor => String(valor || '').normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toUpperCase();
+    const extrairTelefones = valor => String(valor || '').split('|')
+        .map(parte => parte.replace(/\D/g, ''))
+        .map(numero => numero.length === 10 ? numero.slice(0, 2) + '9' + numero.slice(2) : numero)
+        .filter(numero => /^\d{11}$/.test(numero));
+    const mesmoCadastro = (usuario, pessoa) => {
+        const cpfUsuario = String(usuario.cpf || '').replace(/\D/g, '');
+        const cpfPessoa = String(pessoa.cpf || '').replace(/\D/g, '');
+        if (cpfUsuario && cpfPessoa) return cpfUsuario === cpfPessoa;
+        const nome = normalizarNome(usuario.nome_completo);
+        if (!nome || nome !== normalizarNome(pessoa.nome_completo)) return false;
+        const telefones = extrairTelefones(usuario.telefone);
+        return extrairTelefones(pessoa.telefone).some(numero => telefones.includes(numero));
+    };
+    // O externo convertido permanece no banco para preservar pagamentos e presen?as.
     return [
         ...usuariosCache,
-        ...pessoasExternasCache.map(pessoa => ({
-            ...pessoa,
-            perfil: pessoa.perfil || 'sem_cadastro',
-            origem_cadastro: 'externo'
-        }))
+        ...pessoasExternasCache
+            .filter(pessoa => !usuariosCache.some(usuario => mesmoCadastro(usuario, pessoa)))
+            .map(pessoa => ({
+                ...pessoa,
+                perfil: pessoa.perfil || 'sem_cadastro',
+                origem_cadastro: 'externo'
+            }))
     ];
 }
 
@@ -3319,6 +3337,116 @@ document.getElementById('btnConfirmarDestinatarioConfirmacao')?.addEventListener
 
 let envioConfirmacaoCasalPendente = null;
 
+let linksNaoCadastradosCache = [];
+
+function obterContatosLinkNaoCadastrado(valor) {
+    const texto = String(valor || '');
+    const normalizar = trecho => {
+        let numero = String(trecho || '').replace(/\D/g, '');
+        if (numero.length === 12 || numero.length === 13) numero = numero.replace(/^55/, '');
+        if (numero.length === 10) numero = `${numero.slice(0, 2)}9${numero.slice(2)}`;
+        return /^\d{11}$/.test(numero) ? numero : '';
+    };
+    const esposa = texto.match(/Esposa:\s*([^|]+)/i);
+    const marido = texto.match(/Marido:\s*([^|]+)/i);
+    const contatos = esposa || marido
+        ? [{ rotulo: 'WhatsApp da esposa', telefone: normalizar(esposa?.[1]) }, { rotulo: 'WhatsApp do marido', telefone: normalizar(marido?.[1]) }]
+        : [{ rotulo: 'Enviar pelo WhatsApp', telefone: normalizar(texto) }];
+    return contatos.filter(contato => contato.telefone);
+}
+
+async function carregarMensagemNaoCadastrados() {
+    const campo = document.getElementById('mensagemLinksNaoCadastrados');
+    const botao = document.getElementById('btnSalvarMensagemNaoCadastrados');
+    const status = document.getElementById('statusMensagemNaoCadastrados');
+    campo.disabled = true;
+    botao.disabled = true;
+    status.textContent = 'Carregando mensagem salva...';
+    try {
+        const response = await fetch(`${API_URL}/dirigentes/mensagem-nao-cadastrados`, { headers: getHeaders() });
+        const dados = await response.json();
+        if (!response.ok) throw new Error(dados.erro || 'Erro ao carregar mensagem salva.');
+        campo.value = dados.mensagem || campo.defaultValue;
+        status.textContent = '';
+    } catch (err) {
+        status.textContent = err.message;
+    } finally {
+        campo.disabled = false;
+        botao.disabled = false;
+    }
+}
+
+async function salvarMensagemNaoCadastrados() {
+    const campo = document.getElementById('mensagemLinksNaoCadastrados');
+    const botao = document.getElementById('btnSalvarMensagemNaoCadastrados');
+    const status = document.getElementById('statusMensagemNaoCadastrados');
+    if (!campo.value.trim() || campo.value.length > 10000) {
+        status.textContent = 'Informe uma mensagem de até 10.000 caracteres.';
+        campo.focus();
+        return;
+    }
+    botao.disabled = true;
+    campo.disabled = true;
+    status.textContent = 'Salvando...';
+    try {
+        const response = await fetch(`${API_URL}/dirigentes/mensagem-nao-cadastrados`, {
+            method: 'PUT', headers: getHeaders(), body: JSON.stringify({ mensagem: campo.value })
+        });
+        const dados = await response.json();
+        if (!response.ok) throw new Error(dados.erro || 'Erro ao salvar mensagem.');
+        status.textContent = 'Mensagem salva! Disponível também nos outros dispositivos.';
+    } catch (err) {
+        status.textContent = err.message;
+    } finally {
+        campo.disabled = false;
+        botao.disabled = false;
+    }
+}
+
+async function abrirModalLinksNaoCadastrados() {
+    const lista = document.getElementById('listaLinksNaoCadastrados');
+    linksNaoCadastradosCache = [];
+    lista.innerHTML = '<p role="status">Carregando pessoas e links...</p>';
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalLinksNaoCadastrados')).show();
+    await carregarMensagemNaoCadastrados();
+    try {
+        const response = await fetch(`${API_URL}/coordenador/nao-cadastrados-escalados`, { headers: getHeaders() });
+        const dados = await response.json();
+        if (!response.ok) throw new Error(dados.erro || 'Erro ao carregar pessoas sem cadastro.');
+        linksNaoCadastradosCache = dados;
+        if (!dados.length) {
+            lista.innerHTML = '<div class="alert alert-info">Nenhuma pessoa sem cadastro escalada em equipe.</div>';
+            return;
+        }
+        lista.innerHTML = `<p>${dados.length} pessoa(s) sem cadastro escalada(s).</p>` + dados.map((pessoa, indice) => {
+            const contatos = obterContatosLinkNaoCadastrado(pessoa.telefone);
+            return `<div class="border rounded p-3 mb-2">
+                <strong>${escapeHtml(pessoa.nome_completo || '')}</strong>
+                <div class="text-muted">Equipe: ${escapeHtml(pessoa.equipe || '')}</div>
+                <div class="mb-2">${escapeHtml(pessoa.telefone || 'Sem telefone')}</div>
+                <div class="d-flex flex-wrap gap-2">${contatos.length
+                    ? contatos.map((contato, contatoIndice) => `<button type="button" class="btn btn-success btn-sm" onclick="enviarLinkNaoCadastrado(${indice}, ${contatoIndice})">${escapeHtml(contato.rotulo)}</button>`).join('')
+                    : '<span class="text-danger">Sem telefone válido para WhatsApp</span>'}</div>
+            </div>`;
+        }).join('');
+    } catch (err) {
+        lista.innerHTML = `<div class="alert alert-danger">${escapeHtml(err.message || 'Erro ao carregar a lista.')}</div><button type="button" class="btn btn-outline-primary" onclick="abrirModalLinksNaoCadastrados()">Tentar novamente</button>`;
+    }
+}
+
+function enviarLinkNaoCadastrado(indice, contatoIndice) {
+    const pessoa = linksNaoCadastradosCache[indice];
+    if (!pessoa) return;
+    const contato = obterContatosLinkNaoCadastrado(pessoa.telefone)[contatoIndice];
+    if (!contato) return;
+    const modelo = document.getElementById('mensagemLinksNaoCadastrados').value;
+    if (!modelo.trim()) {
+        document.getElementById('mensagemLinksNaoCadastrados').focus();
+        return;
+    }
+    enviarLinkConfirmacaoParticipanteDirigente(pessoa.id, 'externo', pessoa, contato.telefone, modelo);
+}
+
 async function enviarLinkConfirmacaoModalEscalar() {
     const participanteId = Number(document.getElementById('usuarioIdEscalar').value);
     const tipoCadastro = document.getElementById('tipoCadastroEscalar')?.value || 'usuario';
@@ -3391,13 +3519,22 @@ async function prepararLinkConfirmacaoParticipanteDirigente(participanteId, tipo
     }
 }
 
-function enviarLinkConfirmacaoParticipanteDirigente(participanteId, tipoCadastro, participante, telefone) {
+function personalizarMensagemParticipacao(modelo, participante) {
+    const campos = {
+        NOME: participante.nome_completo || participante.nome_cracha || '',
+        LINK: participante.link_confirmacao_whatsapp || '',
+        EQUIPE: participante.equipe || ''
+    };
+    return String(modelo).replace(/\[(NOME|LINK|EQUIPE)\]/g, (_, campo) => campos[campo]);
+}
+
+function enviarLinkConfirmacaoParticipanteDirigente(participanteId, tipoCadastro, participante, telefone, modeloMensagem) {
     const linkConfirmacao = participante?.link_confirmacao_whatsapp;
     if (!linkConfirmacao) {
         mostrarAlerta('alertaDirigentes', 'O link ainda não está pronto. Feche e abra esta tela novamente.', 'warning');
         return;
     }
-    const mensagem = `Olá ${participante.nome_completo || participante.nome_cracha || ''},
+    const mensagem = modeloMensagem !== undefined ? personalizarMensagemParticipacao(modeloMensagem, participante) : `Olá ${participante.nome_completo || participante.nome_cracha || ''},
 Ficamos muito felizes pelo seu sim!
 Precisamos que você atualize seus dados em nosso sistema.
 Por favor, confirme seus dados no seguinte link:

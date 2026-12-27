@@ -1,4 +1,5 @@
 const express = require('express');
+const { filtrarExternosJaCadastrados, reconciliarCadastrosRelatorio } = require('../utils/cadastroParticipantes');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const database = require('../config/database');
@@ -565,6 +566,28 @@ router.put('/confirmar-servico/:usuario_id', verificarToken, verificarPerfil(['c
 });
 
 // Obter lista de solicitações de blusa
+router.get('/nao-cadastrados-escalados', verificarToken, verificarPerfil(['equipe_dirigente']), async (req, res) => {
+  try {
+    const usuarios = await database.all('SELECT cpf, nome_completo, telefone FROM usuarios');
+    const externos = await database.all(`
+      SELECT id, cpf, nome_completo, nome_cracha, telefone, movimento_origem, equipe, status
+      FROM pessoas_externas
+      WHERE COALESCE(lista_espera, 0) = 0
+      ORDER BY nome_completo ASC
+    `);
+    const escalados = externos.filter(pessoa => String(pessoa.equipe || '').trim() && !equipeSemEquipe(pessoa.equipe));
+    res.json(filtrarExternosJaCadastrados(usuarios, escalados).map(pessoa => {
+      const participante = { ...pessoa, tipo_cadastro: 'externo' };
+      const token = gerarTokenConfirmacao(participante);
+      const { cpf, ...dados } = participante;
+      return { ...dados, link_confirmacao_whatsapp: `${obterBaseUrl(req)}/frontend/confirmacao.html?token=${encodeURIComponent(token)}` };
+    }));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ erro: 'Erro ao carregar pessoas sem cadastro escaladas' });
+  }
+});
+
 router.get('/participantes-equipe', verificarToken, verificarPerfil(['coordenador', 'equipe_dirigente']), async (req, res) => {
   try {
     const coordenador = await database.get('SELECT equipe FROM usuarios WHERE id = ?', [req.usuario.id]);
@@ -580,7 +603,7 @@ router.get('/participantes-equipe', verificarToken, verificarPerfil(['coordenado
     const filtroEquipeParams = filtrarPorEquipe ? [coordenador.equipe] : [];
 
     const usuarios = await database.all(`
-      SELECT id, nome_completo, nome_cracha, email, telefone, movimento_origem,
+      SELECT id, cpf, nome_completo, nome_cracha, email, telefone, movimento_origem,
              CASE WHEN foto_perfil IS NOT NULL AND foto_perfil <> '' THEN 1 ELSE 0 END AS tem_foto_perfil,
              restricao_medica, restricao_alimentar, restricao_medicacao, perfil, status, equipe,
              COALESCE((SELECT COUNT(*) FROM presencas_reuniao pr WHERE pr.usuario_id = usuarios.id AND pr.status = 'presente'), 0) AS total_presencas,
@@ -593,7 +616,7 @@ router.get('/participantes-equipe', verificarToken, verificarPerfil(['coordenado
     `, filtroEquipeParams);
 
     const externos = await database.all(`
-      SELECT id, nome_completo, nome_cracha, '' AS email, telefone, movimento_origem,
+      SELECT id, cpf, nome_completo, nome_cracha, '' AS email, telefone, movimento_origem,
              CASE WHEN foto_perfil IS NOT NULL AND foto_perfil <> '' THEN 1 ELSE 0 END AS tem_foto_perfil,
              restricao_medica, restricao_alimentar, restricao_medicacao, COALESCE(perfil, 'sem_cadastro') AS perfil, status, equipe,
              0 AS total_presencas,
@@ -607,7 +630,7 @@ router.get('/participantes-equipe', verificarToken, verificarPerfil(['coordenado
 
     const participantes = [
       ...usuarios.map(trocarFotoPorUrl(req, 'usuario')),
-      ...externos.map(trocarFotoPorUrl(req, 'externo'))
+      ...filtrarExternosJaCadastrados(usuarios, externos).map(trocarFotoPorUrl(req, 'externo'))
     ]
       .sort((a, b) => String(a.nome_completo || '').localeCompare(String(b.nome_completo || '')))
       .map(participante => ({
@@ -680,18 +703,32 @@ router.get('/carografo-escrita', verificarToken, verificarPerfil(['coordenador']
     }
 
     const usuarios = await database.all(`
-      SELECT id, email, nome_completo, nome_cracha, telefone, paroquia, movimento_origem, ano_encontro,
+      SELECT id, cpf, email, nome_completo, nome_cracha, telefone, paroquia, movimento_origem, ano_encontro,
              restricao_medica, restricao_alimentar, restricao_medicacao, perfil, status, equipe,
              CASE WHEN foto_perfil IS NOT NULL AND foto_perfil <> '' THEN 1 ELSE 0 END AS tem_foto_perfil,
              toca_instrumento, instrumentos, canta, equipes_servidas
       FROM usuarios
-      WHERE status = 'confirmado'
+      ORDER BY nome_completo ASC
+    `);
+
+    const externos = await database.all(`
+      SELECT id, cpf, '' AS email, nome_completo, nome_cracha, telefone, paroquia, movimento_origem, ano_encontro,
+             restricao_medica, restricao_alimentar, restricao_medicacao,
+             COALESCE(perfil, 'sem_cadastro') AS perfil, status, equipe,
+             CASE WHEN foto_perfil IS NOT NULL AND foto_perfil <> '' THEN 1 ELSE 0 END AS tem_foto_perfil,
+             'externo' AS tipo_cadastro
+      FROM pessoas_externas
+      WHERE COALESCE(status, 'pendente') NOT IN ('negou', 'desistiu')
+        AND COALESCE(lista_espera, 0) = 0
         AND equipe IS NOT NULL
+        AND TRIM(equipe) <> ''
         AND UPPER(equipe) <> 'SEM EQUIPE'
       ORDER BY nome_completo ASC
     `);
 
-    res.json(usuarios.map(trocarFotoPorUrl(req, 'usuario')));
+    res.json(reconciliarCadastrosRelatorio(usuarios, externos)
+      .map(({ cpf, ...pessoa }) => trocarFotoPorUrl(req, pessoa.tipo_cadastro)(pessoa))
+      .sort((a, b) => String(a.nome_completo || '').localeCompare(String(b.nome_completo || ''), 'pt-BR')));
   } catch (err) {
     console.error(err);
     res.status(500).json({ erro: 'Erro ao carregar carógrafo' });
