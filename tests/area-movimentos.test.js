@@ -279,7 +279,7 @@ test('área dos movimentos', async t => {
     assert.deepEqual((await por(tCoord, '/pessoas')).corpo.map(p => p.nome_completo), ['COORD', 'EQUIP']);
     assert.equal((await por(tCoord, `/pessoas/usuario/${fora}/participacao`, 'PUT', { status: 'negou' })).status, 404);
     const mudanca = await por(tCoord, `/pessoas/usuario/${equip}/participacao`, 'PUT', { status: 'pendente', equipe: 'Bandinha', perfil: 'coordenador' });
-    assert.deepEqual(mudanca.corpo, { perfil: 'equipista', status: 'pendente', equipe: 'Cozinha' }, 'ignora equipe e perfil');
+    assert.deepEqual(mudanca.corpo, { perfil: 'equipista', status: 'pendente', equipe: 'Cozinha', coordena: false }, 'ignora equipe e perfil');
     await escalar(equip, { equipe: 'Cozinha' });
     assert.equal((await por(tCoord, `/pessoas/usuario/${equip}/restricoes`)).status, 200);
     assert.equal((await por(tCoord, `/pessoas/usuario/${fora}/restricoes`)).status, 404);
@@ -479,6 +479,38 @@ test('área dos movimentos', async t => {
     assert.equal((await salvar({ foto_perfil: foto })).status, 200);
     assert.equal((await salvar({ foto_perfil: null })).status, 200);
     assert.equal(await lerFoto(), foto, 'salvar sem foto nova mantém a atual');
+  });
+
+  await t.test('dirigente também pode coordenar uma equipe sem perder o acesso', async () => {
+    const buscarDirigente = () => database.get('SELECT id FROM usuarios WHERE cpf = ?', [CPF_DIRIGENTE.EC]);
+    const { id } = await buscarDirigente();
+    assert.equal((await liberar('EC')).status, 201);
+    const { corpo: { token: tEc } } = await entrar('EC');
+    const escalar = dados => api(`/movimentos/pessoas/usuario/${id}/participacao`, { token: tEc, metodo: 'PUT', dados: { status: 'confirmado', ...dados } });
+    const perfil = () => database.get("SELECT perfil, coordena, equipe FROM movimento_participacoes WHERE movimento = 'EC' AND usuario_id = ?", [id]);
+    assert.equal((await escalar({ coordena: true })).status, 400, 'coordenador precisa de equipe');
+    assert.deepEqual((await escalar({ coordena: true, equipe: 'Bandinha' })).corpo, { perfil: 'equipe_dirigente', status: 'confirmado', equipe: 'Bandinha', coordena: true });
+    assert.equal((await api('/movimentos/sessao', { token: tEc })).corpo.perfil, 'equipe_dirigente');
+    const visto = (await api('/movimentos/pessoas', { token: tEc })).corpo.find(p => p.tipo === 'usuario' && p.id === id);
+    assert.deepEqual([visto.perfil, visto.coordena], ['equipe_dirigente', true]);
+    assert.equal((await escalar({ equipe: 'Bandinha' })).corpo.coordena, true, 'mudar outra coisa mantém');
+    assert.equal((await escalar({ status: 'desistiu' })).corpo.coordena, false);
+
+    // Quem não é dirigente não recebe a marcação; o perfil dele já diz se coordena.
+    const comum = await criarUsuario('SEM CARGO', 'EC', '83977000111');
+    const outro = await api(`/movimentos/pessoas/usuario/${comum}/participacao`, { token: tEc, metodo: 'PUT', dados: { status: 'confirmado', equipe: 'Bandinha', coordena: true } });
+    assert.deepEqual([outro.corpo.perfil, outro.corpo.coordena], ['equipista', false]);
+
+    // Ao deixar de ser dirigente continua coordenador, e ao voltar a ser não perde a coordenação.
+    await escalar({ coordena: true, equipe: 'Bandinha' });
+    const dirigentes = (metodo, final = '', dados) => api(`/desenvolvimento/movimentos/dirigentes${final}`, { token: dev, metodo, dados });
+    assert.equal((await dirigentes('DELETE', `/EC/${id}`)).status, 200);
+    let linha = await perfil();
+    assert.deepEqual([linha.perfil, Number(linha.coordena), linha.equipe], ['coordenador', 0, 'Bandinha']);
+    assert.equal((await dirigentes('POST', '', { usuario_id: id, movimento: 'EC' })).status, 201);
+    linha = await perfil();
+    assert.deepEqual([linha.perfil, Number(linha.coordena)], ['equipe_dirigente', 1]);
+    await escalar({ coordena: false, equipe: '' });
   });
 
   await t.test('busca pessoas por nome, telefone ou CPF para definir o dirigente', async () => {

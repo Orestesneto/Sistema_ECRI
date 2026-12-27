@@ -562,6 +562,8 @@ async function initPostgres() {
 
   await corrigirMovimentoOrigemCadastrosEc();
   await criarTabelasMovimentos({ executar, obter, usingPostgres });
+  // O dirigente também pode coordenar uma equipe do próprio movimento, sem perder o perfil.
+  await addColumnIfMissing('movimento_participacoes', 'coordena INTEGER DEFAULT 0');
 
   if (process.env.SKIP_DB_SEED !== '1') {
     await seedDirigenteInicial();
@@ -756,6 +758,8 @@ async function initSqlite() {
 
   await corrigirMovimentoOrigemCadastrosEc();
   await criarTabelasMovimentos({ executar, obter, usingPostgres });
+  // O dirigente também pode coordenar uma equipe do próprio movimento, sem perder o perfil.
+  await addColumnIfMissing('movimento_participacoes', 'coordena INTEGER DEFAULT 0');
 
   if (process.env.SKIP_DB_SEED !== '1') {
     await seedDirigenteInicial();

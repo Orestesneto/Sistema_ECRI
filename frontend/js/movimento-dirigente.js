@@ -44,7 +44,7 @@ function mostrarRelatorio() {
     $('totalUsuarios').textContent = todos.length;
     $('totalConfirmados').textContent = todos.filter(pessoa => pessoa.status === 'confirmado').length;
     $('totalPendentes').textContent = todos.filter(pessoa => pessoa.status === 'pendente').length;
-    $('totalCoordenadores').textContent = todos.filter(pessoa => pessoa.perfil === 'coordenador').length;
+    $('totalCoordenadores').textContent = todos.filter(ehCoordenador).length;
     $('totalEscalados').textContent = escalados.length;
     $('totalPonderado').textContent = somar(escalados);
 
@@ -84,9 +84,11 @@ function criarAcoes(...botoes) {
 
 const criarStatus = pessoa => criarElemento('span', `badge bg-${CORES_STATUS[pessoa.status]}`, STATUS[pessoa.status]);
 
-function criarPerfil({ perfil }) {
+function criarPerfil({ perfil, coordena }) {
     const cores = { equipista: 'info', coordenador: 'success', equipe_dirigente: 'danger' };
-    return perfil ? criarElemento('span', `badge bg-${cores[perfil]}`, perfil === 'equipe_dirigente' ? 'Dirigente' : PERFIS[perfil].nome) : '-';
+    if (!perfil) return '-';
+    const criar = item => criarElemento('span', `badge bg-${cores[item]}`, item === 'equipe_dirigente' ? 'Dirigente' : PERFIS[item].nome);
+    return criarAcoes(criar(perfil), ...(coordena ? [criar('coordenador')] : []));
 }
 
 function mostrarTabelaPessoas(tipo, destino, colunas, vazio) {

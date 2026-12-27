@@ -33,12 +33,15 @@ function criarLinhaResumo([titulo, valor]) {
     return linha;
 }
 
+// O dirigente que também coordena continua dirigente.
+const dadosPerfil = coordenador => (atual.perfil === 'equipe_dirigente'
+    ? { coordena: coordenador }
+    : { perfil: coordenador ? 'coordenador' : 'equipista' });
+
 function preencherResumo() {
-    const dirigente = atual.perfil === 'equipe_dirigente';
     $('resumoImpedida').checked = atual.impedida;
     $('resumoEspera').checked = atual.lista_espera;
-    $('resumoCoordenador').checked = atual.perfil === 'coordenador';
-    $('resumoCoordenador').disabled = dirigente;
+    $('resumoCoordenador').checked = ehCoordenador(atual);
     $('verRestricoes').hidden = atual.status !== 'confirmado';
     $('resumoMotivos').replaceChildren();
     if (atual.impedida && atual.impedimento) {
@@ -103,10 +106,11 @@ function abrirEscalar(pessoa) {
     const dirigente = pessoa.perfil === 'equipe_dirigente';
     $('editorNome').textContent = pessoa.nome_completo;
     $('editorStatus').value = pessoa.status || 'pendente';
-    $('editorPerfil').replaceChildren(...(dirigente ? ['equipe_dirigente'] : ['equipista', 'coordenador'])
-        .map(item => new Option(PERFIS[item].nome, item)));
-    $('editorPerfil').value = pessoa.perfil || 'equipista';
-    $('editorPerfil').disabled = dirigente;
+    $('editorPerfil').replaceChildren(
+        new Option(dirigente ? 'Equipe Dirigente' : 'Equipista', 'equipista'),
+        new Option(dirigente ? 'Equipe Dirigente e Coordenador' : 'Coordenador', 'coordenador')
+    );
+    $('editorPerfil').value = ehCoordenador(pessoa) ? 'coordenador' : 'equipista';
     $('editorEquipe').replaceChildren(new Option('Sem equipe', ''), ...(configuracoes.equipes || []).map(item => new Option(item, item)));
     $('editorEquipe').value = pessoa.equipe;
     $('editorErro').textContent = '';
@@ -153,7 +157,7 @@ async function salvarMarcacao(caminho, dados) {
 function configurarResumo() {
     $('resumoEspera').addEventListener('change', () => salvarMarcacao('lista-espera', { lista_espera: $('resumoEspera').checked }));
     $('resumoCoordenador').addEventListener('change', () => salvarMarcacao('participacao', {
-        status: atual.status || 'pendente', equipe: atual.equipe, perfil: $('resumoCoordenador').checked ? 'coordenador' : 'equipista'
+        status: atual.status || 'pendente', equipe: atual.equipe, ...dadosPerfil($('resumoCoordenador').checked)
     }));
     $('resumoImpedida').addEventListener('change', () => {
         if (!$('resumoImpedida').checked) return salvarMarcacao('impedimento', { impedida: false });

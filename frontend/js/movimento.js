@@ -130,6 +130,7 @@ async function abrirArea() {
     mostrarPessoas();
 }
 
+const ehCoordenador = pessoa => pessoa.perfil === 'coordenador' || Boolean(pessoa.coordena);
 const simplificar = texto => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 function filtrarPessoas(texto) {
@@ -211,7 +212,7 @@ function criarCartao(pessoa) {
     const toca = pessoa.toca_instrumento === 'sim';
     const canta = pessoa.canta === 'sim';
     const classes = {
-        musical: toca || canta, coordenador: pessoa.perfil === 'coordenador', 'lista-espera': pessoa.lista_espera,
+        musical: toca || canta, coordenador: ehCoordenador(pessoa), 'lista-espera': pessoa.lista_espera,
         removido: !pessoa.equipe && ['negou', 'desistiu'].includes(pessoa.status), impedido: pessoa.impedida
     };
     Object.entries(classes).forEach(([nome, vale]) => cartao.classList.toggle(`carografo-item-${nome}`, vale));
@@ -353,7 +354,7 @@ aoEnviar('formCadastro', async formulario => {
 
 aoEnviar('formParticipacao', () => salvarPessoa('participacao', {
     status: $('editorStatus').value,
-    ...(perfilAtual === 'equipe_dirigente' && { equipe: $('editorEquipe').value, perfil: $('editorPerfil').value })
+    ...(perfilAtual === 'equipe_dirigente' && { equipe: $('editorEquipe').value, ...dadosPerfil($('editorPerfil').value === 'coordenador') })
 }, 'Participação salva'), mostrarErroEditor);
 
 aoEnviar('formContato', () => salvarPessoa('contato', {

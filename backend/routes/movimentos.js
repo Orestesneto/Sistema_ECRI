@@ -103,7 +103,7 @@ async function carregarPessoa(req, res, next) {
       req.pessoa = await database.get(
         `SELECT p.id, p.telefone, p.paroquia, p.movimento_origem,
                 p.restricao_medica, p.restricao_alimentar, p.restricao_medicacao,
-                mp.status, mp.perfil, COALESCE(mp.equipe, '') AS equipe
+                mp.status, mp.perfil, mp.coordena, COALESCE(mp.equipe, '') AS equipe
          FROM ${TABELA_POR_TIPO[tipo]} p
          LEFT JOIN movimento_participacoes mp ON mp.${COLUNA_POR_TIPO[tipo]} = p.id AND mp.movimento = ?
          WHERE p.id = ? AND ${filtro.sql}`,
@@ -199,7 +199,7 @@ router.get('/pessoas', exigirPerfil(DIRIGENTE, COORDENADOR), rota(async (req, re
     return database.all(
       `SELECT p.id, p.cpf, p.nome_completo, p.nome_cracha, p.telefone, p.paroquia, p.movimento_origem, p.ano_encontro,
               ${CAMPOS_EXPERIENCIA[tipo]},
-              mp.status, mp.equipe, mp.perfil, mp.lista_espera, mp.pessoa_impedida_servir, mp.pessoa_impedida_motivos,
+              mp.status, mp.equipe, mp.perfil, mp.coordena, mp.lista_espera, mp.pessoa_impedida_servir, mp.pessoa_impedida_motivos,
               CASE WHEN COALESCE(p.foto_perfil, '') = '' THEN 0 ELSE 1 END AS tem_foto
        FROM ${TABELA_POR_TIPO[tipo]} p
        LEFT JOIN movimento_participacoes mp ON mp.${COLUNA_POR_TIPO[tipo]} = p.id AND mp.movimento = ?
@@ -211,9 +211,10 @@ router.get('/pessoas', exigirPerfil(DIRIGENTE, COORDENADOR), rota(async (req, re
   const linkFoto = (tipo, id) => criarLinkFoto({ tipo, id, usuarioId: req.membro.id, movimento: req.movimento });
   // O motivo do impedimento é só do dirigente.
   const ehDirigente = req.membro.perfil === DIRIGENTE;
-  const formatar = tipo => ({ cpf, tem_foto, lista_espera, pessoa_impedida_servir, pessoa_impedida_motivos, ...pessoa }) => ({
+  const formatar = tipo => ({ cpf, tem_foto, coordena, lista_espera, pessoa_impedida_servir, pessoa_impedida_motivos, ...pessoa }) => ({
     ...pessoa, tipo, foto: Number(tem_foto) ? linkFoto(tipo, pessoa.id) : '',
     equipes_servidas: lerJson(pessoa.equipes_servidas, []),
+    coordena: Boolean(Number(coordena)),
     lista_espera: Boolean(Number(lista_espera)),
     impedida: Boolean(Number(pessoa_impedida_servir)),
     impedimento: ehDirigente ? lerJson(pessoa_impedida_motivos, null) : null,
@@ -275,7 +276,7 @@ router.post('/pessoas', exigirPerfil(DIRIGENTE), rota(async (req, res) => {
     return lastID;
   });
   res.status(201).json({
-    ...pessoa, nome_cracha: nome, id, tipo: 'externo', equipes_servidas: [], lista_espera: false, impedida: false, impedimento: null,
+    ...pessoa, nome_cracha: nome, id, tipo: 'externo', equipes_servidas: [], coordena: false, lista_espera: false, impedida: false, impedimento: null,
     status: '', equipe: '', perfil: '', foto: ''
   });
 }));
@@ -397,11 +398,14 @@ router.put('/pessoas/:tipo/:id/participacao', exigirPerfil(DIRIGENTE, COORDENADO
     if (![COORDENADOR, EQUIPISTA].includes(req.body.perfil)) return res.status(400).json({ erro: 'Perfil inválido' });
     perfil = req.body.perfil;
   }
+  let coordena = perfil === DIRIGENTE && Boolean(Number(req.pessoa.coordena));
+  if (perfil === DIRIGENTE && typeof req.body.coordena === 'boolean') coordena = req.body.coordena;
   if (['negou', 'desistiu'].includes(status)) {
     equipe = '';
+    coordena = false;
     if (perfil === COORDENADOR) perfil = EQUIPISTA;
   }
-  if (perfil === COORDENADOR && !equipe) return res.status(400).json({ erro: 'Escolha a equipe do coordenador' });
+  if ((perfil === COORDENADOR || coordena) && !equipe) return res.status(400).json({ erro: 'Escolha a equipe do coordenador' });
   if (ehDirigente && equipe) {
     const { equipes } = await obterConfiguracoesMovimento(req.movimento);
     if (!equipes.includes(equipe)) return res.status(400).json({ erro: 'Equipe inválida' });
@@ -409,17 +413,17 @@ router.put('/pessoas/:tipo/:id/participacao', exigirPerfil(DIRIGENTE, COORDENADO
 
   const coluna = COLUNA_POR_TIPO[req.params.tipo];
   await database.run(
-    `INSERT INTO movimento_participacoes (${coluna}, movimento, perfil, status, equipe)
-     VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO movimento_participacoes (${coluna}, movimento, perfil, status, equipe, coordena)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (movimento, ${coluna}) DO UPDATE SET
-       perfil = excluded.perfil, status = excluded.status, equipe = excluded.equipe`,
-    [req.pessoa.id, req.movimento, perfil, status, equipe]
+       perfil = excluded.perfil, status = excluded.status, equipe = excluded.equipe, coordena = excluded.coordena`,
+    [req.pessoa.id, req.movimento, perfil, status, equipe, coordena ? 1 : 0]
   );
   await registrarHistorico(req.membro.id, 'participacao_alterada_por_movimento', {
     movimento: req.movimento, alterado_por: req.membro.id,
-    tipo_cadastro: req.params.tipo, pessoa_id: req.pessoa.id, perfil, status, equipe
+    tipo_cadastro: req.params.tipo, pessoa_id: req.pessoa.id, perfil, status, equipe, coordena
   });
-  res.json({ perfil, status, equipe });
+  res.json({ perfil, status, equipe, coordena });
 }));
 
 async function salvarMarcacao(req, res, campos, acao, resposta) {

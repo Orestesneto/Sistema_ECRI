@@ -491,7 +491,8 @@ router.post('/movimentos/dirigentes', verificarTokenDesenvolvimento, async (req,
       await database.run(
         `INSERT INTO movimento_participacoes (usuario_id, movimento, perfil, status)
          VALUES (?, ?, 'equipe_dirigente', 'confirmado')
-         ON CONFLICT (movimento, usuario_id) DO UPDATE SET perfil = excluded.perfil`,
+         ON CONFLICT (movimento, usuario_id) DO UPDATE SET perfil = excluded.perfil,
+           coordena = CASE WHEN movimento_participacoes.perfil = 'coordenador' THEN 1 ELSE movimento_participacoes.coordena END`,
         [usuario.id, movimento]
       );
     }
@@ -510,7 +511,8 @@ router.delete('/movimentos/dirigentes/:movimento/:usuario_id', verificarTokenDes
     const resultado = movimento === 'ECRI'
       ? await database.run("UPDATE usuarios SET perfil = 'equipista' WHERE id = ? AND perfil = 'equipe_dirigente'", [usuarioId])
       : await database.run(
-        `UPDATE movimento_participacoes SET perfil = 'equipista'
+        `UPDATE movimento_participacoes
+         SET perfil = CASE WHEN coordena = 1 THEN 'coordenador' ELSE 'equipista' END, coordena = 0
          WHERE movimento = ? AND usuario_id = ? AND perfil = 'equipe_dirigente'`,
         [movimento, usuarioId]
       );
