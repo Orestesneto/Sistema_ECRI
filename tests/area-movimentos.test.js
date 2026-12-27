@@ -186,13 +186,19 @@ test('área dos movimentos', async t => {
     assert.equal((await api(url, { token: tokenEac })).corpo.nome, 'PAI TESTE');
   });
 
-  await t.test('excluir alguém do EAC não apaga quem tem o mesmo telefone', async () => {
-    const irmao = await criarUsuario('IRMAO A', 'EAC', '83966666666');
-    const outro = await criarUsuario('IRMAO B', 'EAC', '83966666666');
-    const mae = await criarUsuario('MAE', 'ECRI', '83966666666');
-    assert.equal((await api(`/dirigentes/usuarios/${irmao}`, { token: tokenEcri, metodo: 'DELETE' })).corpo.total_excluidos, 1);
-    assert.equal((await api(`/dirigentes/usuarios/${mae}`, { token: tokenEcri, metodo: 'DELETE' })).corpo.total_excluidos, 1);
-    assert.ok(await database.get('SELECT id FROM usuarios WHERE id = ?', [outro]));
+  await t.test('excluir uma pessoa não apaga quem tem o mesmo telefone', async () => {
+    const existe = async id => Boolean(await database.get('SELECT id FROM usuarios WHERE id = ?', [id]));
+    for (const [origem, telefone] of [['EAC', '83966666666'], ['ECRI', '83988888888']]) {
+      const filho = await criarUsuario(`FILHO ${origem}`, origem, telefone);
+      const irmao = await criarUsuario(`IRMAO ${origem}`, origem, telefone);
+      const mae = await criarUsuario(`MAE ${origem}`, 'EC', telefone);
+      await database.run("INSERT INTO pagamentos (usuario_id, tipo, valor) VALUES (?, 'taxa', 10)", [mae]);
+      const { status, corpo } = await api(`/dirigentes/usuarios/${filho}`, { token: tokenEcri, metodo: 'DELETE' });
+      assert.deepEqual([status, corpo.total_excluidos], [200, 1]);
+      assert.deepEqual([await existe(filho), await existe(irmao), await existe(mae)], [false, true, true]);
+      assert.ok(await database.get('SELECT id FROM pagamentos WHERE usuario_id = ?', [mae]));
+      assert.ok(await database.get('SELECT id FROM usuarios_excluidos WHERE usuario_id = ?', [filho]));
+    }
   });
 
   await t.test('cadastro público do EAC exige responsável só para menores', async () => {

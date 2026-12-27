@@ -129,24 +129,6 @@ async function sincronizarBlusasComPagamentosOnline() {
   );
 }
 
-async function obterUsuariosRelacionadosParaExclusao(usuario) {
-  const cpf = usuario?.cpf || '__cpf_inexistente__';
-  const email = usuario?.email || '__email_inexistente__';
-  // No EAC o telefone pode ser o de um irmão ou responsável, então não identifica a pessoa.
-  const telefoneCompartilhado = normalizarMovimentoOrigem(usuario?.movimento_origem) === 'EAC';
-  const telefone = (!telefoneCompartilhado && usuario?.telefone) || '__telefone_inexistente__';
-
-  return database.all(
-    `SELECT *
-     FROM usuarios
-     WHERE id = ?
-        OR (cpf IS NOT NULL AND cpf <> '' AND cpf = ?)
-        OR (email IS NOT NULL AND email <> '' AND email = ?)
-        OR (telefone IS NOT NULL AND telefone <> '' AND telefone = ? AND UPPER(TRIM(movimento_origem)) <> 'EAC')`,
-    [usuario.id, cpf, email, telefone]
-  );
-}
-
 async function registrarUsuarioExcluidoSeNecessario(usuario, excluidoPor, origem) {
   const existente = await database.get(
     'SELECT id FROM usuarios_excluidos WHERE usuario_id = ? LIMIT 1',
@@ -939,29 +921,22 @@ router.delete('/usuarios/:usuario_id', verificarToken, verificarPerfil(['equipe_
       return res.status(404).json({ erro: 'Usuário não encontrado' });
     }
 
-    const usuariosParaExcluir = await obterUsuariosRelacionadosParaExclusao(usuario);
-    const idsParaExcluir = [...new Set(usuariosParaExcluir
-      .map(item => Number(item.id))
-      .filter(id => id && id !== Number(req.usuario.id)))];
-
-    const impedimentoExclusao = await mensagemSeParticipaDeOutroMovimento(database, 'usuario', idsParaExcluir);
+    const impedimentoExclusao = await mensagemSeParticipaDeOutroMovimento(database, 'usuario', [usuario_id]);
     if (impedimentoExclusao) {
       return res.status(409).json({ erro: impedimentoExclusao });
     }
 
-    for (const item of usuariosParaExcluir) {
-      if (!idsParaExcluir.includes(Number(item.id))) continue;
-      await registrarUsuarioExcluidoSeNecessario(item, req.usuario.id, 'equipe_dirigente');
-    }
-
-    for (const idParaExcluir of idsParaExcluir) {
-      await registrarHistorico(idParaExcluir, 'usuario_excluido', { excluido_por: req.usuario.id });
-      await apagarUsuarioAtivo(idParaExcluir);
-    }
+    // Só a pessoa escolhida: telefone igual costuma ser de alguém da mesma família.
+    // Em transação, para uma falha no meio não deixar o cadastro sem pagamentos ou presenças.
+    await database.transaction(async () => {
+      await registrarUsuarioExcluidoSeNecessario(usuario, req.usuario.id, 'equipe_dirigente');
+      await registrarHistorico(usuario_id, 'usuario_excluido', { excluido_por: req.usuario.id });
+      await apagarUsuarioAtivo(usuario_id);
+    });
 
     res.json({
       mensagem: 'Usuário excluído com sucesso',
-      total_excluidos: idsParaExcluir.length
+      total_excluidos: 1
     });
   } catch (err) {
     console.error(err);
