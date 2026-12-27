@@ -1,7 +1,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const database = require('../config/database');
-const { ehUrlImagem } = require('../utils/supabaseStorage');
+const { enviarFoto } = require('../utils/enviarFoto');
 
 const router = express.Router();
 
@@ -22,17 +22,6 @@ function verificarAcessoFoto(req, res, next) {
   }
 }
 
-function extrairImagemDataUrl(valor) {
-  const texto = String(valor || '');
-  const match = texto.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-  if (!match) return null;
-
-  return {
-    tipo: match[1],
-    buffer: Buffer.from(match[2], 'base64')
-  };
-}
-
 router.get('/:tipo/:id', verificarAcessoFoto, async (req, res) => {
   try {
     const tipo = req.params.tipo;
@@ -43,17 +32,7 @@ router.get('/:tipo/:id', verificarAcessoFoto, async (req, res) => {
 
     const tabela = tipo === 'externo' ? 'pessoas_externas' : 'usuarios';
     const row = await database.get(`SELECT foto_perfil FROM ${tabela} WHERE id = ?`, [id]);
-    if (ehUrlImagem(row?.foto_perfil)) {
-      res.setHeader('Cache-Control', 'private, max-age=300');
-      return res.redirect(row.foto_perfil);
-    }
-
-    const imagem = extrairImagemDataUrl(row?.foto_perfil);
-    if (!imagem) return res.status(404).send('Imagem nao encontrada');
-
-    res.setHeader('Content-Type', imagem.tipo);
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-    res.send(imagem.buffer);
+    enviarFoto(res, row?.foto_perfil);
   } catch (err) {
     console.error(err);
     res.status(500).send('Erro ao carregar imagem');

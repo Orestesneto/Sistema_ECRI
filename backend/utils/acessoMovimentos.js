@@ -173,6 +173,21 @@ async function mensagemSeParticipaDeOutroMovimento(database, tipo, ids) {
     : '';
 }
 
+// Cada pessoa dirige um movimento só; nos demais é coordenadora ou equipista.
+async function mensagemSeDirigeOutroMovimento(database, usuarioId, movimento) {
+  const outro = await database.get(
+    `SELECT movimento FROM (
+       SELECT 'ECRI' AS movimento FROM usuarios WHERE id = ? AND perfil = 'equipe_dirigente'
+       UNION ALL
+       SELECT movimento FROM movimento_participacoes WHERE usuario_id = ? AND perfil = 'equipe_dirigente'
+     ) dirigidos WHERE movimento <> ?`,
+    [usuarioId, usuarioId, movimento]
+  );
+  return outro
+    ? `Esta pessoa já é dirigente do ${outro.movimento}. Nos outros movimentos ela só pode ser coordenadora ou equipista`
+    : '';
+}
+
 module.exports = {
   MOVIMENTOS_OPERACIONAIS,
   MOVIMENTOS_COM_AREA_PROPRIA,
@@ -181,5 +196,6 @@ module.exports = {
   criarTabelasMovimentos,
   filtroPessoasVisiveis,
   transferirVinculosParaUsuario,
-  mensagemSeParticipaDeOutroMovimento
+  mensagemSeParticipaDeOutroMovimento,
+  mensagemSeDirigeOutroMovimento
 };

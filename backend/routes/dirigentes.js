@@ -20,6 +20,7 @@ const { VALOR_BLUSA_UNICA, normalizarValorBlusa, obterValoresBlusa, recalcularVa
 const { TAXAS_PADRAO, normalizarPreco, obterPrecosTaxa, obterTaxasPorMovimento } = require('../utils/precoTaxa');
 
 const router = express.Router();
+const MENSAGEM_PERFIL_DIRIGENTE = 'O perfil de dirigente só pode ser alterado na área de desenvolvimento';
 
 function obterBaseUrlAlmoxarifado(req) {
   const protocolo = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
@@ -1545,10 +1546,11 @@ router.put('/escalar-coordenador/:usuario_id', verificarToken, verificarPerfil([
   try {
     const usuario_id = req.params.usuario_id;
 
-    await database.run(
-      `UPDATE usuarios SET perfil = 'coordenador' WHERE id = ?`,
+    const { changes } = await database.run(
+      `UPDATE usuarios SET perfil = 'coordenador' WHERE id = ? AND perfil <> 'equipe_dirigente'`,
       [usuario_id]
     );
+    if (!changes) return res.status(403).json({ erro: MENSAGEM_PERFIL_DIRIGENTE });
     await registrarHistorico(usuario_id, 'perfil_alterado', {
       novo_perfil: 'coordenador',
       alterado_por: req.usuario.id
@@ -1561,15 +1563,15 @@ router.put('/escalar-coordenador/:usuario_id', verificarToken, verificarPerfil([
   }
 });
 
-// Escalar usuário para Equipe Dirigente
 router.put('/escalar-equipista/:usuario_id', verificarToken, verificarPerfil(['equipe_dirigente']), async (req, res) => {
   try {
     const usuario_id = req.params.usuario_id;
 
-    await database.run(
-      `UPDATE usuarios SET perfil = 'equipista' WHERE id = ?`,
+    const { changes } = await database.run(
+      `UPDATE usuarios SET perfil = 'equipista' WHERE id = ? AND perfil <> 'equipe_dirigente'`,
       [usuario_id]
     );
+    if (!changes) return res.status(403).json({ erro: MENSAGEM_PERFIL_DIRIGENTE });
     await registrarHistorico(usuario_id, 'perfil_alterado', {
       novo_perfil: 'equipista',
       alterado_por: req.usuario.id
@@ -1582,27 +1584,6 @@ router.put('/escalar-equipista/:usuario_id', verificarToken, verificarPerfil(['e
   }
 });
 
-router.put('/escalar-dirigente/:usuario_id', verificarToken, verificarPerfil(['equipe_dirigente']), async (req, res) => {
-  try {
-    const usuario_id = req.params.usuario_id;
-
-    await database.run(
-      `UPDATE usuarios SET perfil = 'equipe_dirigente' WHERE id = ?`,
-      [usuario_id]
-    );
-    await registrarHistorico(usuario_id, 'perfil_alterado', {
-      novo_perfil: 'equipe_dirigente',
-      alterado_por: req.usuario.id
-    });
-
-    res.json({ mensagem: 'Usuário escalado para Equipe Dirigente' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ erro: 'Erro ao escalar usuário' });
-  }
-});
-
-// Escalar usuário para equipe
 router.put('/escalar-equipe/:usuario_id', verificarToken, verificarPerfil(['equipe_dirigente']), async (req, res) => {
   try {
     const usuario_id = req.params.usuario_id;

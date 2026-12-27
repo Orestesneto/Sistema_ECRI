@@ -57,28 +57,27 @@
                         <button class="nav-link" id="abaExcluidosDev" data-bs-toggle="tab" data-bs-target="#painelExcluidosDev" type="button" role="tab">Os excluídos</button>
                     </li>
                     <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="abaMovimentosDev" data-bs-toggle="tab" data-bs-target="#painelMovimentosDev" type="button" role="tab">Movimentos</button>
+                        <button class="nav-link" id="abaMovimentosDev" data-bs-toggle="tab" data-bs-target="#painelMovimentosDev" type="button" role="tab">Equipes Dirigentes</button>
                     </li>
                 </ul>
 
                 <div class="tab-content">
                     <div class="tab-pane fade" id="painelMovimentosDev" role="tabpanel">
-                        <h2 class="h5">Dirigentes dos movimentos</h2>
-                        <p class="text-muted">A pessoa já deve ter cadastro. Depois de liberada, ela entra em <a href="movimento.html">movimento.html</a> com CPF e data de nascimento.</p>
-                        <form id="formDirigenteMovimentoDev" class="row g-2 align-items-end mb-3">
-                            <div class="col-md-4">
-                                <label class="form-label" for="cpfDirigenteMovimentoDev">CPF</label>
-                                <input class="form-control" id="cpfDirigenteMovimentoDev" inputmode="numeric" required>
-                            </div>
+                        <h2 class="h5">Equipes Dirigentes</h2>
+                        <p class="text-muted">Cada pessoa pode ser dirigente de um só movimento. Nos outros, ela só pode ser coordenadora ou equipista. A pessoa entra em <a href="movimento.html">movimento.html</a> com CPF e data de nascimento.</p>
+                        <form id="formDirigenteMovimentoDev" class="row g-2 mb-3">
                             <div class="col-md-3">
                                 <label class="form-label" for="movimentoDirigenteDev">Movimento</label>
-                                <select class="form-select" id="movimentoDirigenteDev" required></select>
+                                <select class="form-select" id="movimentoDirigenteDev"></select>
                             </div>
-                            <div class="col-md-3">
-                                <button type="submit" class="btn btn-primary w-100">Liberar acesso</button>
+                            <div class="col-md-6">
+                                <label class="form-label" for="buscaDirigenteMovimentoDev">Buscar pessoa</label>
+                                <input class="form-control" type="search" id="buscaDirigenteMovimentoDev" placeholder="Nome, telefone ou CPF" autocomplete="off">
                             </div>
                         </form>
                         <div class="alert alert-success" id="avisoMovimentoDev" role="status" hidden></div>
+                        <div class="mb-4" id="resultadoBuscaDirigenteDev" aria-live="polite"></div>
+                        <h3 class="h6">Dirigentes atuais</h3>
                         <div id="listaDirigentesMovimentoDev"></div>
                     </div>
 
@@ -367,7 +366,6 @@
                                 <option value="">Manter perfil atual</option>
                                 <option value="equipista">Equipista</option>
                                 <option value="coordenador">Coordenador</option>
-                                <option value="equipe_dirigente">Equipe Dirigente</option>
                             </select>
                         </div>
                         <div class="mb-3">
@@ -422,7 +420,7 @@
     <script src="js/paroquia.js"></script>
     <script src="js/telefone-contato.js?v=20260628-toque-fora-ddd"></script>
     <script src="js/desenvolvimento.js?v=20260914-pombo-correio"></script>
-    <script src="js/desenvolvimento-movimentos.js"></script>
+    <script src="js/desenvolvimento-movimentos.js?v=20261227-busca"></script>
     <script src="js/tabelas-responsivas.js?v=20260702-cards-mobile"></script>
 </body>
 </html>

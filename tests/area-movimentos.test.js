@@ -16,6 +16,7 @@ const database = require('../backend/config/database');
 
 const CPF = '52998224725';
 const NASCIMENTO = '15031980';
+const CPF_DIRIGENTE = { EC: '86288366757', EAC: '98765432100' };
 let base;
 
 async function api(caminho, { token, metodo = 'GET', dados } = {}) {
@@ -44,18 +45,23 @@ test('área dos movimentos', async t => {
   t.after(() => { servidor.closeAllConnections(); servidor.close(); });
 
   const dirigente = await criarUsuario('DIRIGENTE', 'ECC', '83900000001', { cpf: CPF });
+  await criarUsuario('DIRIGENTE EC', 'EC', '83900000011', { cpf: CPF_DIRIGENTE.EC });
+  await criarUsuario('DIRIGENTE EAC', 'EAC', '83900000012', { cpf: CPF_DIRIGENTE.EAC });
   const casal = await criarUsuario('CASAL', 'ECC', '83900000002');
   const jovem = await criarUsuario('JOVEM', 'EJC', '83900000003');
   const admin = await criarUsuario('ADMIN ECRI', 'ECRI', '83900000004', { perfil: 'equipe_dirigente' });
   const tokenEcri = jwt.sign({ id: admin, perfil: 'equipe_dirigente' }, process.env.JWT_SECRET);
   const dev = (await api('/desenvolvimento/login', { metodo: 'POST', dados: { usuario: 'dev', senha: 'dev-teste' } })).corpo.token;
-  const liberar = movimento => api('/desenvolvimento/movimentos/dirigentes', { token: dev, metodo: 'POST', dados: { cpf: CPF, movimento } });
-  const entrar = (movimento, data = NASCIMENTO, cpf = CPF) => api('/movimentos/login', { metodo: 'POST', dados: { cpf, movimento, data_nascimento: data } });
+  const liberar = async movimento => {
+    const { id } = await database.get('SELECT id FROM usuarios WHERE cpf = ?', [CPF_DIRIGENTE[movimento] || CPF]);
+    return api('/desenvolvimento/movimentos/dirigentes', { token: dev, metodo: 'POST', dados: { usuario_id: id, movimento } });
+  };
+  const entrar = (movimento, data = NASCIMENTO, cpf = CPF_DIRIGENTE[movimento] || CPF) => api('/movimentos/login', { metodo: 'POST', dados: { cpf, movimento, data_nascimento: data } });
   let token;
 
   await t.test('entra com CPF e data de nascimento só no movimento liberado', async () => {
     assert.equal((await entrar('ECC')).status, 401, 'ainda não liberado');
-    assert.equal((await liberar('ECRI')).status, 400);
+    assert.equal((await liberar('XYZ')).status, 400);
     assert.equal((await liberar('ECC')).status, 201);
     assert.equal((await entrar('ECC', '01012000')).status, 401);
     assert.equal((await entrar('ECC', '')).status, 401);
@@ -288,12 +294,13 @@ test('área dos movimentos', async t => {
     assert.equal((await por(tEquip, `/pessoas/usuario/${equip}/restricoes`)).status, 403);
     assert.equal((await por(tEquip, `/pessoas/usuario/${equip}/participacao`, 'PUT', { status: 'confirmado' })).status, 403);
 
-    const base = { titulo: 'R', data: '2027-03-01', hora: '20:00', local: 'Salão' };
-    const geral = (await por(token, '/reunioes', 'POST', { ...base, titulo: 'Geral' })).corpo;
-    await por(token, '/reunioes', 'POST', { ...base, titulo: 'Só Bandinha', equipe: 'Bandinha' });
-    const daEquipe = (await por(tCoord, '/reunioes', 'POST', { ...base, titulo: 'Cozinha', equipe: 'Bandinha' })).corpo;
+    const base0 = base;
+    const reuniaoBase = { titulo: 'R', data: '2027-03-01', hora: '20:00', local: 'Salão' };
+    const geral = (await por(token, '/reunioes', 'POST', { ...reuniaoBase, titulo: 'Geral' })).corpo;
+    await por(token, '/reunioes', 'POST', { ...reuniaoBase, titulo: 'Só Bandinha', equipe: 'Bandinha' });
+    const daEquipe = (await por(tCoord, '/reunioes', 'POST', { ...reuniaoBase, titulo: 'Cozinha', equipe: 'Bandinha' })).corpo;
     assert.equal(daEquipe.equipe, 'Cozinha', 'coordenador cria só para a própria equipe');
-    assert.equal((await por(tEquip, '/reunioes', 'POST', base)).status, 403);
+    assert.equal((await por(tEquip, '/reunioes', 'POST', reuniaoBase)).status, 403);
     assert.equal((await por(tCoord, `/reunioes/${geral.id}`, 'DELETE')).status, 404);
     assert.equal((await por(tCoord, `/reunioes/${daEquipe.id}/presencas`, 'PUT', { presencas: [{ tipo: 'usuario', id: equip, presenca: 'presente' }] })).status, 200);
     assert.equal((await por(tEquip, `/reunioes/${daEquipe.id}/presencas`)).status, 404);
@@ -304,6 +311,26 @@ test('área dos movimentos', async t => {
     assert.equal((await por(tEquip, '/meu-perfil', 'PUT', { telefone: '83910000009', paroquia: 'Guia' })).status, 200);
     assert.equal((await database.get('SELECT telefone FROM usuarios WHERE id = ?', [equip])).telefone, '83910000009');
 
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    for (const id of [equip, fora, coord]) await database.run('UPDATE usuarios SET foto_perfil = ? WHERE id = ?', [png, id]);
+    const abrir = async link => (await fetch(base0 + link)).status;
+    const fotoDe = async (quem, id) => (await por(quem, '/pessoas')).corpo.find(p => p.id === id && p.tipo === 'usuario').foto;
+    const doDirigente = await fotoDe(token, fora);
+    const doCoord = await fotoDe(tCoord, equip);
+    const propria = (await por(tEquip, '/meu-perfil')).corpo.foto;
+    assert.deepEqual([await abrir(doDirigente), await abrir(doCoord), await abrir(propria)], [200, 200, 200]);
+    assert.equal(await fotoDe(token, casal), '', 'sem foto não gera link');
+    assert.equal(await abrir(doCoord.replace(`/${equip}?`, `/${fora}?`)), 401, 'trocar a pessoa invalida o link');
+    assert.equal(await abrir(doCoord.replace(/e=\d+/, 'e=9999999999999')), 401, 'trocar o vencimento invalida o link');
+    assert.equal(await abrir(doCoord.split('?')[0]), 401);
+    const { criarLinkFoto } = require('../backend/utils/credenciaisMovimento');
+    const forjar = (usuarioId, id) => criarLinkFoto({ tipo: 'usuario', id, usuarioId, movimento: 'ECC' });
+    assert.equal(await abrir(forjar(coord, fora)), 404, 'coordenador não abre foto de outra equipe');
+    assert.equal(await abrir(forjar(equip, coord)), 404, 'equipista só abre a própria');
+    await escalar(equip, { equipe: 'Bandinha' });
+    assert.equal(await abrir(doCoord), 404, 'mudou de equipe, o link antigo deixa de abrir');
+    await escalar(equip, { equipe: 'Cozinha' });
+
     await escalar(coord, { status: 'desistiu' });
     assert.equal((await por(tCoord, '/pessoas')).status, 403, 'coordenador que desiste perde o acesso à equipe');
   });
@@ -313,6 +340,62 @@ test('área dos movimentos', async t => {
     assert.equal((await excluir(`/dirigentes/usuarios/${casal}`, tokenEcri)).status, 409);
     assert.equal((await excluir(`/desenvolvimento/usuarios/${casal}`, dev)).status, 409);
     assert.equal((await excluir(`/dirigentes/usuarios/${jovem}`, tokenEcri)).status, 200);
+  });
+
+  await t.test('cada pessoa dirige um movimento só, definido pela área de desenvolvimento', async () => {
+    const caminho = '/desenvolvimento/movimentos/dirigentes';
+    const cpf = '39053344705';
+    const fulano = await criarUsuario('FULANO', 'ECC', '83920000001', { cpf });
+    const definir = movimento => api(caminho, { token: dev, metodo: 'POST', dados: { usuario_id: fulano, movimento } });
+    const tokenFulano = jwt.sign({ id: fulano, perfil: 'equipista' }, process.env.JWT_SECRET);
+    const painelEcri = async () => (await api('/dirigentes/usuarios-opcoes', { token: tokenFulano })).status;
+    const noEcri = (acao, id = fulano) => api(`/dirigentes/${acao}/${id}`, { token: tokenEcri, metodo: 'PUT' });
+
+    assert.equal((await api(caminho, { token: tokenEcri, metodo: 'POST', dados: { usuario_id: fulano, movimento: 'ECRI' } })).status, 403);
+    assert.equal(await painelEcri(), 403);
+    assert.equal((await definir('ECRI')).status, 201);
+    assert.equal((await definir('ECRI')).status, 201, 'repetir não é conflito');
+    assert.equal(await painelEcri(), 200);
+    for (const movimento of ['EJC', 'EAC']) assert.equal((await definir(movimento)).status, 409);
+
+    const comoCoordenador = await api(`/movimentos/pessoas/usuario/${fulano}/participacao`, {
+      token, metodo: 'PUT', dados: { status: 'confirmado', perfil: 'coordenador', equipe: 'Cozinha' }
+    });
+    assert.equal(comoCoordenador.status, 200, 'nos outros pode ser coordenador');
+    const naLista = async () => (await api(caminho, { token: dev })).corpo.dirigentes.filter(d => d.usuario_id === fulano);
+    assert.deepEqual(await naLista(), [{
+      usuario_id: fulano, nome_completo: 'FULANO', movimento: 'ECRI', outros: [{ movimento: 'ECC', perfil: 'coordenador' }]
+    }]);
+
+    assert.equal((await noEcri('escalar-equipista')).status, 403, 'dirigente do ECRI não rebaixa dirigente');
+    assert.equal((await noEcri('escalar-coordenador')).status, 403);
+    assert.equal((await noEcri('escalar-coordenador', casal)).status, 200);
+    assert.equal((await fetch(`${base}/api/dirigentes/escalar-dirigente/${casal}`, { method: 'PUT', headers: { Authorization: `Bearer ${tokenEcri}` } })).status, 404);
+    const escalarDev = await api(`/desenvolvimento/escalar/${casal}`, { token: dev, metodo: 'PUT', dados: { perfil: 'equipe_dirigente' } });
+    assert.equal(escalarDev.status, 400, 'só pela aba própria');
+
+    assert.equal((await api(`${caminho}/ECRI/${fulano}`, { token: dev, metodo: 'DELETE' })).status, 200);
+    assert.equal(await painelEcri(), 403, 'perde o painel do ECRI na hora');
+    assert.deepEqual(await naLista(), []);
+    assert.equal((await definir('EJC')).status, 201);
+    assert.equal((await definir('ECRI')).status, 409);
+  });
+
+  await t.test('busca pessoas por nome, telefone ou CPF para definir o dirigente', async () => {
+    const jose = await criarUsuario('JOSÉ DA CONCEIÇÃO', 'EC', '(83) 98877-6655', { cpf: '15350946056' });
+    const semCpf = await criarUsuario('JOSE SEM CPF', 'EC', '83988770000');
+    const buscar = async (busca, token = dev) => api(`/desenvolvimento/movimentos/pessoas?busca=${encodeURIComponent(busca)}`, { token });
+    const ids = async busca => (await buscar(busca)).corpo.pessoas.map(p => p.id);
+    for (const busca of ['conceicao jose', '988776655', '(83) 98877-6655', '153.509.460-56']) assert.deepEqual(await ids(busca), [jose], busca);
+    assert.deepEqual((await ids('José')).sort(), [jose, semCpf].sort());
+    assert.deepEqual(await ids('jo'), []);
+    assert.deepEqual(await ids('---'), []);
+    const [achado] = (await buscar('conceicao')).corpo.pessoas;
+    assert.equal('cpf' in achado, false);
+    assert.equal((await buscar('jose', tokenEcri)).status, 403);
+    const definir = usuario_id => api('/desenvolvimento/movimentos/dirigentes', { token: dev, metodo: 'POST', dados: { usuario_id, movimento: 'EC' } });
+    assert.equal((await definir(semCpf)).status, 400, 'sem CPF não conseguiria entrar');
+    assert.equal((await definir(undefined)).status, 404);
   });
 
   await t.test('quem deixa de ser dirigente perde os poderes na hora', async () => {

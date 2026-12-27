@@ -11,7 +11,7 @@ const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../uti
 const { obterConfiguracao, salvarConfiguracao } = require('../utils/configuracoes');
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { apenasNumeros, cpfValido } = require('../utils/cpf');
-const { MOVIMENTOS_COM_AREA_PROPRIA, mensagemSeParticipaDeOutroMovimento } = require('../utils/acessoMovimentos');
+const { MOVIMENTOS_OPERACIONAIS, mensagemSeParticipaDeOutroMovimento, mensagemSeDirigeOutroMovimento } = require('../utils/acessoMovimentos');
 const {
   VALOR_BLUSA_UNICA,
   VALOR_BLUSA_MULTIPLA,
@@ -101,6 +101,9 @@ router.post('/criar-dirigente', verificarTokenDesenvolvimento, async (req, res) 
     const usuarioExistente = await database.get('SELECT id FROM usuarios WHERE email = ?', [email]);
 
     if (usuarioExistente) {
+      const conflito = await mensagemSeDirigeOutroMovimento(database, usuarioExistente.id, 'ECRI');
+      if (conflito) return res.status(409).json({ erro: conflito });
+
       await database.run(
         `UPDATE usuarios
          SET senha = ?, nome_completo = ?, nome_cracha = ?, telefone = ?, cpf = COALESCE(?, cpf),
@@ -421,39 +424,82 @@ router.put('/blusas/:id/valor', verificarTokenDesenvolvimento, async (req, res) 
 // Dirigentes dos demais movimentos
 router.get('/movimentos/dirigentes', verificarTokenDesenvolvimento, async (req, res) => {
   try {
-    const dirigentes = await database.all(`
-      SELECT u.id AS usuario_id, u.nome_completo, mp.movimento
-      FROM movimento_participacoes mp
-      JOIN usuarios u ON u.id = mp.usuario_id
-      WHERE mp.perfil = 'equipe_dirigente'
-      ORDER BY mp.movimento, u.nome_completo
+    const participacoes = await database.all(`
+      SELECT u.id AS usuario_id, u.nome_completo, p.movimento, p.perfil
+      FROM usuarios u
+      JOIN (
+        SELECT id AS usuario_id, 'ECRI' AS movimento, perfil FROM usuarios
+        UNION ALL
+        SELECT usuario_id, movimento, perfil FROM movimento_participacoes WHERE usuario_id IS NOT NULL
+      ) p ON p.usuario_id = u.id
+      WHERE u.perfil = 'equipe_dirigente'
+         OR u.id IN (SELECT usuario_id FROM movimento_participacoes WHERE perfil = 'equipe_dirigente')
+      ORDER BY p.movimento, u.nome_completo
     `);
-    res.json({ movimentos: MOVIMENTOS_COM_AREA_PROPRIA, dirigentes });
+    const dirigentes = participacoes
+      .filter(item => item.perfil === 'equipe_dirigente')
+      .map(({ perfil, ...dirigente }) => ({
+        ...dirigente,
+        outros: participacoes
+          .filter(item => item.usuario_id === dirigente.usuario_id && item.movimento !== dirigente.movimento)
+          .map(item => ({ movimento: item.movimento, perfil: item.perfil || 'equipista' }))
+      }));
+    res.json({ movimentos: MOVIMENTOS_OPERACIONAIS, dirigentes });
   } catch (err) {
     console.error(err);
     res.status(500).json({ erro: 'Erro ao listar dirigentes dos movimentos' });
   }
 });
 
+const LIMITE_BUSCA = 20;
+const semAcento = texto => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+
+// Procura por nome, telefone ou CPF entre quem já tem cadastro com login.
+router.get('/movimentos/pessoas', verificarTokenDesenvolvimento, async (req, res) => {
+  try {
+    const busca = String(req.query.busca || '').trim();
+    const palavras = semAcento(busca).split(/\s+/).filter(Boolean);
+    const numeros = /[a-z]/i.test(semAcento(busca)) ? '' : apenasNumeros(busca);
+    if (busca.length < 3) return res.json({ total: 0, pessoas: [] });
+
+    const usuarios = await database.all('SELECT id, nome_completo, telefone, movimento_origem, cpf FROM usuarios ORDER BY nome_completo');
+    const encontrados = usuarios.filter(usuario => numeros
+      ? [usuario.telefone, usuario.cpf].some(valor => apenasNumeros(valor).includes(numeros))
+      : palavras.every(palavra => semAcento(usuario.nome_completo).includes(palavra)));
+    res.json({
+      total: encontrados.length,
+      pessoas: encontrados.slice(0, LIMITE_BUSCA).map(({ cpf, ...pessoa }) => ({ ...pessoa, tem_cpf: Boolean(cpf) }))
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ erro: 'Erro ao buscar pessoas' });
+  }
+});
+
 router.post('/movimentos/dirigentes', verificarTokenDesenvolvimento, async (req, res) => {
   try {
     const movimento = normalizarMovimentoOrigem(req.body.movimento);
-    if (!MOVIMENTOS_COM_AREA_PROPRIA.includes(movimento)) {
+    if (!MOVIMENTOS_OPERACIONAIS.includes(movimento)) {
       return res.status(400).json({ erro: 'Movimento inválido' });
     }
 
-    const cpf = apenasNumeros(req.body.cpf);
-    const usuario = cpf && await database.get('SELECT id, nome_completo FROM usuarios WHERE cpf = ?', [cpf]);
-    if (!usuario) {
-      return res.status(404).json({ erro: 'Nenhum cadastro com este CPF. A pessoa precisa se cadastrar antes' });
-    }
+    const usuario = await database.get('SELECT id, nome_completo, cpf FROM usuarios WHERE id = ?', [Number(req.body.usuario_id) || 0]);
+    if (!usuario) return res.status(404).json({ erro: 'Pessoa não encontrada' });
+    if (!usuario.cpf) return res.status(400).json({ erro: 'Esta pessoa está sem CPF no cadastro e não conseguiria entrar' });
 
-    await database.run(
-      `INSERT INTO movimento_participacoes (usuario_id, movimento, perfil, status)
-       VALUES (?, ?, 'equipe_dirigente', 'confirmado')
-       ON CONFLICT (movimento, usuario_id) DO UPDATE SET perfil = excluded.perfil`,
-      [usuario.id, movimento]
-    );
+    const conflito = await mensagemSeDirigeOutroMovimento(database, usuario.id, movimento);
+    if (conflito) return res.status(409).json({ erro: conflito });
+
+    if (movimento === 'ECRI') {
+      await database.run("UPDATE usuarios SET perfil = 'equipe_dirigente' WHERE id = ?", [usuario.id]);
+    } else {
+      await database.run(
+        `INSERT INTO movimento_participacoes (usuario_id, movimento, perfil, status)
+         VALUES (?, ?, 'equipe_dirigente', 'confirmado')
+         ON CONFLICT (movimento, usuario_id) DO UPDATE SET perfil = excluded.perfil`,
+        [usuario.id, movimento]
+      );
+    }
     await registrarHistorico(usuario.id, 'dirigente_movimento_liberado', { movimento, alterado_por: req.dev.usuario });
     res.status(201).json({ nome_completo: usuario.nome_completo, movimento });
   } catch (err) {
@@ -466,11 +512,13 @@ router.delete('/movimentos/dirigentes/:movimento/:usuario_id', verificarTokenDes
   try {
     const movimento = normalizarMovimentoOrigem(req.params.movimento);
     const usuarioId = Number(req.params.usuario_id);
-    const resultado = await database.run(
-      `UPDATE movimento_participacoes SET perfil = 'equipista'
-       WHERE movimento = ? AND usuario_id = ? AND perfil = 'equipe_dirigente'`,
-      [movimento, usuarioId]
-    );
+    const resultado = movimento === 'ECRI'
+      ? await database.run("UPDATE usuarios SET perfil = 'equipista' WHERE id = ? AND perfil = 'equipe_dirigente'", [usuarioId])
+      : await database.run(
+        `UPDATE movimento_participacoes SET perfil = 'equipista'
+         WHERE movimento = ? AND usuario_id = ? AND perfil = 'equipe_dirigente'`,
+        [movimento, usuarioId]
+      );
     if (!resultado.changes) return res.status(404).json({ erro: 'Dirigente não encontrado' });
     await registrarHistorico(usuarioId, 'dirigente_movimento_removido', { movimento, alterado_por: req.dev.usuario });
     res.json({ mensagem: 'Acesso removido' });
@@ -691,10 +739,14 @@ router.put('/escalar/:usuario_id', verificarTokenDesenvolvimento, async (req, re
   try {
     const usuario_id = Number(req.params.usuario_id);
     const { perfil, equipe } = req.body;
-    const perfisPermitidos = ['equipista', 'coordenador', 'equipe_dirigente'];
+    const perfisPermitidos = ['equipista', 'coordenador'];
 
     if (!usuario_id) {
       return res.status(400).json({ erro: 'Usuário inválido' });
+    }
+
+    if (perfil === 'equipe_dirigente') {
+      return res.status(400).json({ erro: 'Defina dirigentes na aba Equipes Dirigentes' });
     }
 
     if (perfil && !perfisPermitidos.includes(perfil)) {

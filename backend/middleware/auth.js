@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const database = require('../config/database');
 
 const verificarToken = (req, res, next) => {
   const token = req.headers.authorization?.split(' ')[1];
@@ -16,12 +17,20 @@ const verificarToken = (req, res, next) => {
   }
 };
 
+// O login dura anos, então o perfil é lido do banco: quem deixa de ser dirigente perde o acesso na hora.
 const verificarPerfil = (perfisPermitidos) => {
-  return (req, res, next) => {
-    if (!perfisPermitidos.includes(req.usuario.perfil)) {
-      return res.status(403).json({ erro: 'Acesso negado' });
+  return async (req, res, next) => {
+    try {
+      const usuario = req.usuario.id && await database.get('SELECT perfil FROM usuarios WHERE id = ?', [req.usuario.id]);
+      if (!usuario || !perfisPermitidos.includes(usuario.perfil)) {
+        return res.status(403).json({ erro: 'Acesso negado' });
+      }
+      req.usuario.perfil = usuario.perfil;
+      next();
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ erro: 'Erro ao verificar acesso' });
     }
-    next();
   };
 };
 

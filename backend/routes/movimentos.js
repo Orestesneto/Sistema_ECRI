@@ -12,7 +12,8 @@ const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../uti
 const { COLUNA_POR_TIPO, filtroPessoasVisiveis } = require('../utils/acessoMovimentos');
 const { validarResponsavel, salvarResponsavel } = require('../utils/responsavel');
 const criarRotasReunioes = require('./movimentosReunioes');
-const { assinarSessao, lerSessao, autenticar } = require('../utils/credenciaisMovimento');
+const { enviarFoto } = require('../utils/enviarFoto');
+const { assinarSessao, lerSessao, criarLinkFoto, lerLinkFoto, autenticar } = require('../utils/credenciaisMovimento');
 
 const router = express.Router();
 const TABELA_POR_TIPO = { usuario: 'usuarios', externo: 'pessoas_externas' };
@@ -139,6 +140,28 @@ router.post('/login', rota(async (req, res) => {
   res.json({ token: assinarSessao({ usuarioId: acesso.usuarioId, movimento }) });
 }));
 
+// A assinatura identifica quem pediu; a permissão é conferida no banco a cada abertura.
+router.get('/fotos/:tipo/:id', rota(async (req, res) => {
+  const { tipo } = req.params;
+  const id = Number(req.params.id);
+  const link = lerLinkFoto(req.params, req.query);
+  const membro = link && Object.hasOwn(TABELA_POR_TIPO, tipo) && await obterMembro(link.usuarioId, link.movimento);
+  if (!membro) return res.status(401).send('Link invalido ou vencido');
+
+  const propria = tipo === 'usuario' && id === membro.id;
+  if (!propria && membro.perfil === EQUIPISTA) return res.status(404).send('Imagem nao encontrada');
+  const filtro = propria
+    ? { sql: '1 = 1', params: [] }
+    : filtroPessoasDoMembro({ movimento: link.movimento, membro }, tipo);
+  const pessoa = await database.get(
+    `SELECT p.foto_perfil FROM ${TABELA_POR_TIPO[tipo]} p
+     LEFT JOIN movimento_participacoes mp ON mp.${COLUNA_POR_TIPO[tipo]} = p.id AND mp.movimento = ?
+     WHERE p.id = ? AND ${filtro.sql}`,
+    [link.movimento, id, ...filtro.params]
+  );
+  enviarFoto(res, pessoa?.foto_perfil);
+}));
+
 router.use(verificarMembroMovimento);
 router.use('/reunioes', criarRotasReunioes({ rota, obterConfiguracoesMovimento }));
 
@@ -157,7 +180,8 @@ router.get('/pessoas', exigirPerfil(DIRIGENTE, COORDENADOR), rota(async (req, re
     const filtro = filtroPessoasDoMembro(req, tipo);
     return database.all(
       `SELECT p.id, p.cpf, p.nome_completo, p.telefone, p.paroquia, p.movimento_origem, p.ano_encontro,
-              mp.status, mp.equipe, mp.perfil
+              mp.status, mp.equipe, mp.perfil,
+              CASE WHEN COALESCE(p.foto_perfil, '') = '' THEN 0 ELSE 1 END AS tem_foto
        FROM ${TABELA_POR_TIPO[tipo]} p
        LEFT JOIN movimento_participacoes mp ON mp.${COLUNA_POR_TIPO[tipo]} = p.id AND mp.movimento = ?
        WHERE ${filtro.sql}`,
@@ -165,8 +189,9 @@ router.get('/pessoas', exigirPerfil(DIRIGENTE, COORDENADOR), rota(async (req, re
     );
   };
   const [usuarios, externos] = await Promise.all([buscar('usuario'), buscar('externo')]);
-  const formatar = tipo => ({ cpf, ...pessoa }) => ({
-    ...pessoa, tipo, status: pessoa.status || '', equipe: pessoa.equipe || '', perfil: pessoa.perfil || ''
+  const linkFoto = (tipo, id) => criarLinkFoto({ tipo, id, usuarioId: req.membro.id, movimento: req.movimento });
+  const formatar = tipo => ({ cpf, tem_foto, ...pessoa }) => ({
+    ...pessoa, tipo, foto: Number(tem_foto) ? linkFoto(tipo, pessoa.id) : '', status: pessoa.status || '', equipe: pessoa.equipe || '', perfil: pessoa.perfil || ''
   });
   const pessoas = [
     ...usuarios.map(formatar('usuario')),
@@ -223,7 +248,7 @@ router.post('/pessoas', exigirPerfil(DIRIGENTE), rota(async (req, res) => {
     }, { obrigatorio: true });
     return lastID;
   });
-  res.status(201).json({ ...pessoa, id, tipo: 'externo', status: '', equipe: '', perfil: '' });
+  res.status(201).json({ ...pessoa, id, tipo: 'externo', status: '', equipe: '', perfil: '', foto: '' });
 }));
 
 async function salvarContato(req, res, tipo, pessoa) {
@@ -258,7 +283,8 @@ router.put('/pessoas/:tipo/:id/contato', exigirPerfil(DIRIGENTE), carregarPessoa
 
 router.get('/meu-perfil', rota(async (req, res) => {
   const { nome_completo, telefone, paroquia, movimento_origem, status, equipe } = req.membro;
-  res.json({ nome_completo, telefone, paroquia, movimento_origem, status, equipe });
+  const foto = criarLinkFoto({ tipo: 'usuario', id: req.membro.id, usuarioId: req.membro.id, movimento: req.movimento });
+  res.json({ nome_completo, telefone, paroquia, movimento_origem, status, equipe, foto });
 }));
 
 router.put('/meu-perfil', rota((req, res) => salvarContato(req, res, 'usuario', req.membro)));

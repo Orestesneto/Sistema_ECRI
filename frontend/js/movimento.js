@@ -118,6 +118,7 @@ async function carregarMeuPerfil() {
         dados.nome_completo, `Origem: ${dados.movimento_origem}`,
         `Situação: ${STATUS[dados.status || '']}`, `Equipe: ${dados.equipe || 'SEM EQUIPE'}`
     ].join(' · ');
+    $('perfilFoto').replaceChildren(criarFoto(dados));
     $('perfilTelefone').value = dados.telefone;
     $('perfilParoquia').value = dados.paroquia || '';
 }
@@ -145,6 +146,18 @@ function criarElemento(tag, classe, texto = '') {
     return elemento;
 }
 
+// Sem foto, ou se ela não carregar, mostra a inicial do nome.
+function criarFoto({ foto, nome_completo: nome }) {
+    const inicial = criarElemento('div', 'carografo-foto carografo-foto-placeholder', nome.charAt(0));
+    if (!foto) return inicial;
+    const imagem = criarElemento('img', 'carografo-foto');
+    imagem.loading = 'lazy';
+    imagem.alt = `Foto de ${nome}`;
+    imagem.addEventListener('error', () => imagem.replaceWith(inicial), { once: true });
+    imagem.src = foto;
+    return imagem;
+}
+
 // Mesmo cartão do carógrafo do ECRI.
 function criarCartao(pessoa) {
     const cartao = criarElemento('div', 'carografo-item');
@@ -169,13 +182,14 @@ function criarCartao(pessoa) {
         criarElemento('div', 'carografo-equipe', `Equipe: ${pessoa.equipe || 'SEM EQUIPE'}`),
         status
     );
-    cartao.append(criarElemento('div', 'carografo-foto carografo-foto-placeholder', pessoa.nome_completo.charAt(0)), info);
+    cartao.append(criarFoto(pessoa), info);
     return cartao;
 }
 
 function editar(pessoa) {
     atual = pessoa;
     $('editorNome').textContent = pessoa.nome_completo;
+    $('editorFoto').replaceChildren(criarFoto(pessoa));
     $('editorStatus').value = pessoa.status || 'pendente';
     const dirigente = pessoa.perfil === 'equipe_dirigente';
     $('editorPerfil').replaceChildren(...(dirigente ? ['equipe_dirigente'] : ['equipista', 'coordenador'])

@@ -21,6 +21,30 @@ function lerSessao(token) {
   return jwt.verify(token, segredoMovimento());
 }
 
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+function assinaturaFoto({ tipo, id, usuarioId, movimento, expira }) {
+  return crypto.createHmac('sha256', `${segredoMovimento()}:foto`)
+    .update([tipo, id, usuarioId, movimento, expira].join(':')).digest('base64url');
+}
+
+// Uma imagem não envia cabeçalho de sessão, então cada link vale só para uma foto.
+// O vencimento é por dia (24 a 48 horas) para o link não mudar e o navegador reaproveitar a imagem.
+function criarLinkFoto(dados) {
+  const expira = (Math.floor(Date.now() / DIA_MS) + 2) * DIA_MS;
+  const parametros = new URLSearchParams({
+    u: dados.usuarioId, m: dados.movimento, e: expira, a: assinaturaFoto({ ...dados, expira })
+  });
+  return `/api/movimentos/fotos/${dados.tipo}/${dados.id}?${parametros}`;
+}
+
+function lerLinkFoto({ tipo, id }, { u, m, e, a }) {
+  const esperada = Buffer.from(assinaturaFoto({ tipo, id, usuarioId: u, movimento: m, expira: e }));
+  const recebida = Buffer.from(String(a || ''));
+  const valida = esperada.length === recebida.length && crypto.timingSafeEqual(esperada, recebida);
+  return valida && Number(e) > Date.now() ? { usuarioId: Number(u), movimento: m } : null;
+}
+
 // Mesma credencial do ECRI (CPF e data de nascimento), para quem tem perfil no movimento.
 async function autenticar(database, { cpf, dataNascimento, movimento }) {
   const membro = await database.get(
@@ -59,4 +83,4 @@ async function autenticar(database, { cpf, dataNascimento, movimento }) {
   return { usuarioId: membro.id };
 }
 
-module.exports = { assinarSessao, lerSessao, autenticar };
+module.exports = { assinarSessao, lerSessao, criarLinkFoto, lerLinkFoto, autenticar };
