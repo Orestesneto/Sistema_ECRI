@@ -2,6 +2,7 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const database = require('../config/database');
+const { transferirFinanceiroExterno } = require('../utils/financeiroExternos');
 const { normalizarMovimentoOrigem, movimentoOrigemValido, movimentoOrigemCasal } = require('../utils/movimentoOrigem');
 const { apenasNumeros, cpfValido } = require('../utils/cpf');
 const { normalizarAnoEncontro, anoEncontroValido } = require('../utils/anoEncontro');
@@ -283,8 +284,9 @@ async function processarConfirmacao(req, res) {
       }, { obrigatorio: true });
 
       await transferirVinculosParaUsuario(database, dadosToken.id, resultadoUsuario.lastID);
+      await transferirFinanceiroExterno(database, dadosToken.id, resultadoUsuario.lastID);
 
-      // Mantém o registro de origem para preservar pagamentos e presenças vinculados.
+      // Mantém o registro de origem para preservar as presenças vinculadas.
       // CPF, nome e contato atualizados permitem identificar o cadastro já convertido.
       await database.run(
         `UPDATE pessoas_externas

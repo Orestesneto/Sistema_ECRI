@@ -810,6 +810,7 @@ const initDb = () => {
   if (!initPromise) {
     initializing = true;
     initPromise = (usingPostgres ? initPostgres() : initSqlite())
+      .then(() => require('../utils/financeiroExternos').criarTabelasFinanceiroExternos(executar, usingPostgres))
       .finally(() => {
         initializing = false;
       });
@@ -826,6 +827,8 @@ async function ensureReady() {
 module.exports = {
   transaction: async (acao) => {
     await ensureReady();
+    // Dentro de outra transação, participa dela em vez de abrir uma segunda conexão.
+    if (transacaoAtual.getStore()) return acao({ run: executar });
     const conexao = usingPostgres ? await pgPool.connect() : await new Promise((resolve, reject) => {
       const db = new (require('sqlite3').Database)(sqlitePath, err => err ? reject(err) : resolve(db));
     });
@@ -834,7 +837,7 @@ module.exports = {
       return await transacaoAtual.run(conexao, async () => {
         await executar(usingPostgres ? 'BEGIN' : 'BEGIN IMMEDIATE');
         try {
-          const resultado = await acao();
+          const resultado = await acao({ run: executar });
           await executar('COMMIT');
           return resultado;
         } catch (err) {

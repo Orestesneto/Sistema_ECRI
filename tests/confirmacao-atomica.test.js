@@ -25,6 +25,7 @@ test('confirmação atômica: CPF, falhas intermediárias, repetição e concorr
     '../utils/anoEncontro': { normalizarAnoEncontro: x => x, anoEncontroValido: () => true },
     '../utils/telefone': { normalizarCampoTelefoneContato: x => x, validarTelefoneUnico: async () => ({ valido: true }) },
     '../utils/paroquia': { normalizarParoquia: x => x, paroquiaValida: () => true },
+    '../utils/financeiroExternos': require('../backend/utils/financeiroExternos'),
     '../utils/acessoMovimentos': require('../backend/utils/acessoMovimentos'),
     '../utils/foto': { processarFotoPerfil: async () => ({ fotoPerfil: 'foto' }) },
     '../utils/historico': { registrarHistorico: async () => { if (falhar) throw new Error('falha simulada após INSERT'); } }
@@ -58,15 +59,16 @@ test('confirmação atômica: CPF, falhas intermediárias, repetição e concorr
     });
     await t.test('duas requisições simultâneas geram um cadastro e respondem sucesso', async () => {
       const id = await externo('concorrente');
-      await database.run('CREATE TABLE pagamentos_externos (id INTEGER PRIMARY KEY, pessoa_externa_id INTEGER NOT NULL REFERENCES pessoas_externas(id), valor INTEGER)');
-      await database.run('INSERT INTO pagamentos_externos (id, pessoa_externa_id, valor) VALUES (1, ?, 100)', [id]);
+      await database.run('INSERT INTO pagamentos_externos (pessoa_externa_id, valor) VALUES (?, 100)', [id]);
       const respostas = await Promise.all([enviar(), enviar()]);
       assert.deepEqual(respostas.map(r => r.codigo), [200, 200]);
       assert.equal((await database.get('SELECT COUNT(*) AS total FROM usuarios WHERE cpf = ?', [body.cpf])).total, 1);
       const origem = await database.get('SELECT cpf, status FROM pessoas_externas WHERE id = ?', [id]);
       assert.equal(origem.cpf, body.cpf);
       assert.equal(origem.status, 'confirmado');
-      assert.equal((await database.get('SELECT valor FROM pagamentos_externos WHERE pessoa_externa_id = ?', [id])).valor, 100);
+      const pagos = await database.all('SELECT p.valor FROM pagamentos p JOIN usuarios u ON u.id = p.usuario_id WHERE u.cpf = ?', [body.cpf]);
+      assert.deepEqual(pagos.map(p => p.valor), [100], 'pagamento segue para o novo cadastro, uma vez só');
+      assert.equal(await database.get('SELECT id FROM pagamentos_externos WHERE pessoa_externa_id = ?', [id]), undefined);
       assert.equal((await enviar()).dados.confirmacao_concluida, true);
     });
     await t.test('CPF de outro cadastro é rejeitado sem gravar alterações', async () => {

@@ -13,6 +13,7 @@ const { aplicarRegraSemEquipe, equipeSemEquipe, normalizarEquipe } = require('..
 const { obterConfiguracao, pedidosBlusaBloqueados } = require('../utils/configuracoes');
 const { VALOR_BLUSA_UNICA, recalcularValoresBlusasUsuario } = require('../utils/precoBlusa');
 const { obterTaxasPorMovimento } = require('../utils/precoTaxa');
+const { criarRouterFinanceiroExternos, listarFinanceiroExternos } = require('./coordenadorExternos');
 const { processarFotoPerfil } = require('../utils/foto');
 const { criarNotificacao, criarNotificacoesParaEquipe } = require('../utils/notificacoes');
 
@@ -305,6 +306,8 @@ const TAMANHOS_BLUSA = [
   'EXGG Unisex',
   'XL Unisex'
 ];
+
+router.use(criarRouterFinanceiroExternos(database, TAMANHOS_BLUSA, registrarHistorico));
 
 // Obter dados do próprio perfil
 router.get('/meu-perfil', verificarToken, verificarPerfil(['coordenador', 'equipe_dirigente']), async (req, res) => {
@@ -803,12 +806,13 @@ router.get('/solicitacoes-blusa', verificarToken, verificarPerfil(['coordenador'
       LEFT JOIN usuarios editor ON editor.id = sb.tamanho_atualizado_por
       WHERE u.equipe IS NOT NULL
         AND UPPER(u.equipe) <> 'SEM EQUIPE'
-        AND u.status = 'confirmado'
+        AND COALESCE(u.lista_espera, 0) = 0
         ${filtroEquipeSql}
       ORDER BY u.nome_completo ASC, sb.data_solicitacao DESC
     `, filtroEquipeParams);
 
-    res.json(solicitacoes.map(trocarFotoPorUrl(req, 'usuario')).map(item => ({
+    const externos = await listarFinanceiroExternos(database, filtrarPorEquipe ? coordenador.equipe : null, 'blusa');
+    res.json([...solicitacoes.map(trocarFotoPorUrl(req, 'usuario')), ...externos.map(trocarFotoPorUrl(req, 'externo'))].map(item => ({
       ...item,
       status: item.id ? item.status : 'sem_solicitacao'
     })));
@@ -1017,7 +1021,7 @@ router.get('/pagamentos-pendentes', verificarToken, verificarPerfil(['coordenado
     const usuarios = await database.all(`
       SELECT u.id AS usuario_id, u.nome_completo, u.email,
              CASE WHEN u.foto_perfil IS NOT NULL AND u.foto_perfil <> '' THEN 1 ELSE 0 END AS tem_foto_perfil,
-             u.movimento_origem, u.equipe, u.perfil,
+             u.movimento_origem, u.equipe, u.perfil, u.status AS status_participacao,
              p.id, p.tipo, p.valor, p.status, p.data_solicitacao, p.data_confirmacao, p.forma_pagamento, p.confirmado_por,
              confirmador.nome_completo AS confirmado_por_nome,
              confirmador.nome_cracha AS confirmado_por_cracha
@@ -1040,8 +1044,7 @@ router.get('/pagamentos-pendentes', verificarToken, verificarPerfil(['coordenado
       LEFT JOIN usuarios confirmador ON confirmador.id = p.confirmado_por
       WHERE u.equipe IS NOT NULL
         AND UPPER(u.equipe) <> 'SEM EQUIPE'
-        AND u.status = 'confirmado'
-        AND u.perfil <> 'equipe_dirigente'
+        AND COALESCE(u.lista_espera, 0) = 0
         ${filtroEquipeSql}
       ORDER BY u.nome_completo ASC
     `, filtroEquipeParams);
@@ -1054,7 +1057,7 @@ router.get('/pagamentos-pendentes', verificarToken, verificarPerfil(['coordenado
       const valorTaxa = taxasPorMovimento[movimento] || 0;
       let pagamento = usuario;
 
-      if (!usuario.id && valorTaxa > 0) {
+      if (!usuario.id && valorTaxa > 0 && usuario.status_participacao === 'confirmado' && usuario.perfil !== 'equipe_dirigente') {
         const resultado = await database.run(
           `INSERT INTO pagamentos (usuario_id, tipo, valor) VALUES (?, 'taxa', ?)`,
           [usuario.usuario_id, valorTaxa]
@@ -1071,7 +1074,7 @@ router.get('/pagamentos-pendentes', verificarToken, verificarPerfil(['coordenado
         };
       }
 
-      const valorComTaxa = Number(pagamento.valor || valorTaxa || 0);
+      const valorComTaxa = pagamento.id ? Number(pagamento.valor || valorTaxa || 0) : 0;
       const deveMostrarValorSemTaxa = pagamento.status !== 'confirmado' && ['pix', 'cartao_credito'].includes(pagamento.forma_pagamento);
       const valorConfirmacaoManual = deveMostrarValorSemTaxa
         ? calcularValorSemTaxaManual(valorComTaxa, pagamento.forma_pagamento)
@@ -1086,9 +1089,12 @@ router.get('/pagamentos-pendentes', verificarToken, verificarPerfil(['coordenado
         valor_com_taxa: valorComTaxa,
         valor: valorConfirmacaoManual,
         valor_confirmacao_manual: valorConfirmacaoManual,
-        status: pagamento.status || 'pendente'
+        status: pagamento.status || 'sem_pagamento'
       });
     }
+
+    const externos = await listarFinanceiroExternos(database, filtrarPorEquipe ? coordenador.equipe : null, 'taxa');
+    pagamentos.push(...externos.map(trocarFotoPorUrl(req, 'externo')));
 
     const valorRecebido = pagamentos
       .filter(p => p.status === 'confirmado')
