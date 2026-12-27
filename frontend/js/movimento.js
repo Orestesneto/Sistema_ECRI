@@ -186,11 +186,16 @@ function criarElemento(tag, classe, texto = '') {
 // Sem foto, ou se ela não carregar, mostra a inicial do nome.
 function criarFoto({ foto, nome_completo: nome }) {
     const inicial = criarElemento('div', 'carografo-foto carografo-foto-placeholder', nome.charAt(0));
+    inicial.title = foto ? 'A foto não carregou' : 'Sem foto no cadastro';
     if (!foto) return inicial;
     const imagem = criarElemento('img', 'carografo-foto');
     imagem.loading = 'lazy';
     imagem.alt = `Foto de ${nome}`;
-    imagem.addEventListener('error', () => imagem.replaceWith(inicial), { once: true });
+    // Como no ECRI: uma falha passageira ganha outra tentativa antes de mostrar a inicial.
+    imagem.addEventListener('error', () => {
+        imagem.addEventListener('error', () => imagem.replaceWith(inicial), { once: true });
+        setTimeout(() => { imagem.src = `${foto}&retry=1`; }, 350);
+    }, { once: true });
     imagem.src = foto;
     return imagem;
 }
