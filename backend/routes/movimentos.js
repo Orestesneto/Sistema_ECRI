@@ -16,6 +16,7 @@ const { COLUNA_POR_TIPO, filtroPessoasVisiveis } = require('../utils/acessoMovim
 const { validarResponsavel, salvarResponsavel } = require('../utils/responsavel');
 const criarRotasReunioes = require('./movimentosReunioes');
 const criarRotasEventos = require('./movimentosEventos');
+const { listarServicos } = require('../utils/encerramentoEvento');
 const { enviarFoto } = require('../utils/enviarFoto');
 const { assinarSessao, lerSessao, criarLinkFoto, lerLinkFoto, autenticar } = require('../utils/credenciaisMovimento');
 
@@ -484,7 +485,8 @@ router.get('/pessoas/:tipo/:id/auditoria', exigirPerfil(DIRIGENTE, COORDENADOR),
   const resumir = linha => (linha ? { nome: linha.nome || '', data: linha.data_acao } : null);
   res.json({
     inclusao: resumir(daPessoa.find(linha => linha.acao === ACAO_INCLUSAO)),
-    edicao: resumir(daPessoa.find(linha => linha.acao !== ACAO_INCLUSAO))
+    edicao: resumir(daPessoa.find(linha => linha.acao !== ACAO_INCLUSAO)),
+    servicos: await listarServicos(req.params.tipo, req.pessoa.id)
   });
 }));
 

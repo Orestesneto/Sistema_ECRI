@@ -1421,7 +1421,7 @@ function carregarOpcoesEventoEscala() {
     const select = document.getElementById('eventoEscala');
     if (!select) return;
 
-    const eventos = Array.isArray(eventosCache) ? eventosCache : [];
+    const eventos = (Array.isArray(eventosCache) ? eventosCache : []).filter(evento => !evento.encerrado_em);
     const eventoPadrao = obterUltimoEventoEscala(eventos);
     select.innerHTML = '<option value="">Selecione...</option>' + eventos
         .map(evento => {
@@ -1549,20 +1549,23 @@ function renderizarEventos() {
                 <div class="card-body">
                     <div class="d-flex justify-content-between align-items-start gap-3">
                         <div>
-                            <h5 class="card-title mb-1">${escapeHtml(evento.nome)}</h5>
+                            <h5 class="card-title mb-1">${escapeHtml(evento.nome)}${evento.encerrado_em ? ' <span class="badge bg-secondary">Encerrado</span>' : ''}</h5>
                             <p class="mb-1"><strong>Data:</strong> ${formatarData(evento.data_evento)}</p>
                             <p class="mb-1"><strong>Data de término:</strong> ${formatarData(evento.data_termino || evento.data_evento)}</p>
                             <small class="text-muted">${totalCoordenadores} coordenador(es), ${totalEquipistas} equipista(s)</small>
                         </div>
-                        <button class="btn btn-sm btn-outline-danger" onclick="excluirEvento(${evento.id})">Excluir Evento</button>
+                        <div class="d-flex flex-wrap justify-content-end gap-2">
+                            ${evento.encerrado_em ? '' : `<button class="btn btn-sm btn-warning" onclick="encerrarEvento(${evento.id}, this)">Encerrar Evento</button>`}
+                            <button class="btn btn-sm btn-outline-danger" onclick="excluirEvento(${evento.id})">Excluir Evento</button>
+                        </div>
                     </div>
-                    <div class="table-responsive mt-3">
+                    ${evento.encerrado_em ? '' : `<div class="table-responsive mt-3">
                         <table class="table table-sm align-middle">
                             <thead><tr><th>Escalar</th><th>Usuário</th><th>Perfil atual</th><th>Perfil no evento</th></tr></thead>
                             <tbody>${usuariosHtml}</tbody>
                         </table>
                     </div>
-                    <button class="btn btn-primary btn-sm" onclick="salvarEscalacaoEvento(${evento.id})">Salvar escala do evento</button>
+                    <button class="btn btn-primary btn-sm" onclick="salvarEscalacaoEvento(${evento.id})">Salvar escala do evento</button>`}
                 </div>
             </div>
         `;
@@ -1596,6 +1599,52 @@ async function salvarEscalacaoEvento(eventoId) {
         }
     } catch (err) {
         mostrarAlerta('alertaDirigentes', 'Erro ao salvar escala do evento', 'danger');
+        console.error(err);
+    }
+}
+
+async function encerrarEvento(eventoId, botao) {
+    const evento = eventosCache.find(item => Number(item.id) === Number(eventoId));
+    const enviar = async confirmar => {
+        const response = await fetch(`${API_URL}/dirigentes/eventos/${eventoId}/encerrar`, {
+            method: 'POST',
+            headers: getHeaders(),
+            body: JSON.stringify({ confirmar })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.erro || 'Erro ao encerrar evento');
+        return data;
+    };
+
+    botao.disabled = true;
+    try {
+        const { total, no_historico: historico } = await enviar(false);
+        if (!confirm(`Encerrar "${evento.nome}"?\n\n${total} pessoa(s) vão voltar para "Sem equipe", e os coordenadores voltam a ser equipistas.\n${historico} pessoa(s) confirmada(s) ficam com o evento no histórico.\n\nQuem está sem equipe sai das listas por equipe, inclusive de taxas, camisas e faltas. Confira os pagamentos pendentes antes.\n\nEsta ação não tem botão para desfazer.`)) return;
+        await enviar(true);
+        await Promise.all([carregarUsuários(), carregarPessoasExternas()]);
+        await carregarEventos();
+        carregarRelatorio();
+        aplicarFiltrosCarografo();
+        mostrarAlerta('alertaDirigentes', `Evento encerrado. ${total} pessoa(s) voltaram para "Sem equipe".`, 'success');
+    } catch (err) {
+        mostrarAlerta('alertaDirigentes', err.message || 'Erro ao encerrar evento', 'danger');
+        console.error(err);
+    } finally {
+        botao.disabled = false;
+    }
+}
+
+async function carregarHistoricoServicosResumo(usuarioId, tipoCadastro) {
+    const celula = document.getElementById('historicoServicosResumo');
+    try {
+        const response = await fetch(`${API_URL}/dirigentes/historico-servicos/${tipoCadastro}/${usuarioId}`, { headers: getHeaders() });
+        if (!response.ok) throw new Error('Erro ao carregar histórico');
+        const servicos = await response.json();
+        celula.innerHTML = servicos.length
+            ? `<ul class="mb-0">${servicos.map(servico => `<li>${escapeHtml(servico)}</li>`).join('')}</ul>`
+            : '<span class="text-muted">Nenhum evento encerrado</span>';
+    } catch (err) {
+        celula.textContent = 'Não foi possível carregar';
         console.error(err);
     }
 }
@@ -2521,6 +2570,7 @@ function abrirModalResumoUsuário(usuarioId, tipoCadastro = 'usuario') {
                 <tr><th>Instrumentos</th><td>${escapeHtml(usuario.instrumentos || '-')}</td></tr>
                 <tr><th>Canta?</th><td>${formatarSimNao(usuario.canta)}</td></tr>
                 <tr><th>Equipes que já serviu</th><td>${equipesHtml}</td></tr>
+                <tr><th>Histórico</th><td id="historicoServicosResumo">...</td></tr>
                 <tr><th>Incluído por</th><td>${formatarResponsavelAuditoria(usuario.incluido_por_nome || usuario.adicionado_por_nome, usuario.incluido_por_data || usuario.adicionado_por_data)}</td></tr>
                 <tr><th>Última edição por</th><td>${formatarResponsavelAuditoria(usuario.ultima_edicao_por_nome, usuario.ultima_edicao_data)}</td></tr>
             </tbody>
@@ -2541,6 +2591,7 @@ function abrirModalResumoUsuário(usuarioId, tipoCadastro = 'usuario') {
     `;
 
     new bootstrap.Modal(modalEl).show();
+    carregarHistoricoServicosResumo(Number(usuario.id), tipoCadastro);
 }
 
 async function atualizarListaEsperaResumo(usuarioId, checkbox, tipoCadastro = 'usuario') {

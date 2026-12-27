@@ -8,8 +8,8 @@ function textoMotivos({ motivos = [], outro = '' }) {
     return motivos.map(motivo => (motivo === 'Outros' && outro ? `Outros: ${outro}` : motivo)).join(', ') || '-';
 }
 
-function criarListaEquipes(equipes) {
-    if (!equipes.length) return criarElemento('span', 'text-muted', 'Nenhuma informada');
+function criarListaEquipes(equipes, vazio = 'Nenhuma informada') {
+    if (!equipes.length) return criarElemento('span', 'text-muted', vazio);
     const lista = criarElemento('ul', 'mb-0');
     lista.append(...equipes.map(equipe => criarElemento('li', '', equipe)));
     return lista;
@@ -57,9 +57,10 @@ function preencherResumo() {
 async function mostrarAuditoria() {
     const pessoa = atual;
     try {
-        const { inclusao, edicao } = await chamar(`${caminhoAtual()}/auditoria`);
+        const { inclusao, edicao, servicos } = await chamar(`${caminhoAtual()}/auditoria`);
         if (atual !== pessoa) return;
-        const [incluido, editado] = [...$('resumoDados').querySelectorAll('td')].slice(-2);
+        const [historico, incluido, editado] = [...$('resumoDados').querySelectorAll('td')].slice(-3);
+        historico.replaceChildren(criarListaEquipes(servicos, 'Nenhum evento encerrado'));
         incluido.replaceChildren(criarResponsavelAuditoria(inclusao));
         editado.replaceChildren(criarResponsavelAuditoria(edicao));
     } catch (err) {
@@ -91,6 +92,7 @@ function abrirResumo(pessoa) {
         ['Instrumentos', pessoa.instrumentos || '-'],
         ['Canta?', formatarSimNao(pessoa.canta)],
         ['Equipes que já serviu', criarListaEquipes(pessoa.equipes_servidas)],
+        ['Histórico', '...'],
         ['Incluído por', '...'],
         ['Última edição por', '...']
     ].map(criarLinhaResumo));

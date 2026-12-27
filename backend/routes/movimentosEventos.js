@@ -3,6 +3,7 @@ const database = require('../config/database');
 const { COLUNA_POR_TIPO } = require('../utils/acessoMovimentos');
 const { registrarHistorico } = require('../utils/historico');
 const { dataValida } = require('../utils/dataValida');
+const { encerrarEvento } = require('../utils/encerramentoEvento');
 
 const TABELA_POR_TIPO = { usuario: 'usuarios', externo: 'pessoas_externas' };
 const PAPEIS = ['coordenador', 'equipista'];
@@ -14,7 +15,7 @@ module.exports = function criarRotasEventos({ rota, filtroPessoasDoMembro }) {
   const carregarEvento = rota(async (req, res, next) => {
     const id = Number(req.params.id);
     req.evento = Number.isInteger(id) && id > 0 && await database.get(
-      'SELECT id, nome, data_evento, data_termino FROM movimento_eventos WHERE id = ? AND movimento = ?',
+      'SELECT id, nome, data_evento, data_termino, encerrado_em FROM movimento_eventos WHERE id = ? AND movimento = ?',
       [id, req.movimento]
     );
     if (!req.evento) return res.status(404).json({ erro: 'Evento não encontrado' });
@@ -23,7 +24,7 @@ module.exports = function criarRotasEventos({ rota, filtroPessoasDoMembro }) {
 
   router.get('/', rota(async (req, res) => {
     const eventos = await database.all(
-      `SELECT id, nome, data_evento, data_termino FROM movimento_eventos
+      `SELECT id, nome, data_evento, data_termino, encerrado_em FROM movimento_eventos
        WHERE movimento = ? ORDER BY data_evento DESC, id DESC`,
       [req.movimento]
     );
@@ -54,10 +55,20 @@ module.exports = function criarRotasEventos({ rota, filtroPessoasDoMembro }) {
       [req.movimento, nome, inicio, termino, req.membro.id]
     );
     await registrarHistorico(req.membro.id, 'evento_movimento_criado', { movimento: req.movimento, evento_id: lastID, nome });
-    res.status(201).json({ id: lastID, nome, data_evento: inicio, data_termino: termino, escalados: [] });
+    res.status(201).json({ id: lastID, nome, data_evento: inicio, data_termino: termino, encerrado_em: null, escalados: [] });
+  }));
+
+  // Todos do movimento voltam a ficar sem equipe e como equipistas. Sem confirmar, só mostra os números.
+  router.post('/:id/encerrar', carregarEvento, rota(async (req, res) => {
+    const resumo = !req.evento.encerrado_em && await encerrarEvento({
+      movimento: req.movimento, evento: req.evento, autorId: req.membro.id, confirmar: req.body.confirmar === true
+    });
+    if (!resumo) return res.status(409).json({ erro: 'Este evento já foi encerrado' });
+    res.json(resumo);
   }));
 
   router.put('/:id/escalacoes', carregarEvento, rota(async (req, res) => {
+    if (req.evento.encerrado_em) return res.status(400).json({ erro: 'Este evento já foi encerrado' });
     const enviadas = Array.isArray(req.body.escalacoes) ? req.body.escalacoes : null;
     const listarIds = async tipo => {
       const filtro = filtroPessoasDoMembro(req, tipo);

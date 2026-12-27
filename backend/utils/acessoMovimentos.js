@@ -128,6 +128,20 @@ async function criarTabelasMovimentos({ executar, obter, usingPostgres }) {
     )
   `);
 
+  // Onde a pessoa serviu em cada evento encerrado, inclusive do ECRI. O nome fica gravado mesmo se o evento for excluído.
+  await executar(`
+    CREATE TABLE IF NOT EXISTS historico_servicos (
+      id ${id},${pessoa}
+      movimento TEXT NOT NULL,
+      evento_id INTEGER NOT NULL,
+      evento_nome TEXT NOT NULL,
+      equipe TEXT NOT NULL,
+      papel TEXT NOT NULL,
+      data_criacao ${data} DEFAULT CURRENT_TIMESTAMP,
+      ${umaPessoa}
+    )
+  `);
+
   await executar(`
     CREATE TABLE IF NOT EXISTS tentativas_login_movimento (
       id ${id},
@@ -175,7 +189,7 @@ function filtroPessoasVisiveis(movimento, tipo, alias) {
 
 // Quando alguém sem cadastro vira usuário, seus vínculos com os movimentos vão junto.
 async function transferirVinculosParaUsuario(database, pessoaExternaId, usuarioId) {
-  for (const tabela of ['pessoa_movimentos', 'movimento_participacoes', 'movimento_presencas', 'movimento_evento_pessoas', 'responsaveis']) {
+  for (const tabela of ['pessoa_movimentos', 'movimento_participacoes', 'movimento_presencas', 'movimento_evento_pessoas', 'historico_servicos', 'responsaveis']) {
     await database.run(
       `UPDATE ${tabela} SET usuario_id = ?, pessoa_externa_id = NULL WHERE pessoa_externa_id = ?`,
       [usuarioId, pessoaExternaId]

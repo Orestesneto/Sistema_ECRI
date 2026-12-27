@@ -141,12 +141,17 @@ function mostrarEventos() {
         const corpo = criarElemento('div', 'card-body');
         const coordenadores = evento.escalados.filter(item => item.papel === 'coordenador').length;
         const acoes = criarElemento('div', 'd-flex flex-wrap gap-2 mt-2');
-        acoes.append(
+        if (!evento.encerrado_em) acoes.append(
             criarBotao('Escalar pessoas', 'primary', `Escalar pessoas em ${evento.nome}`, () => abrirEscala(evento)),
+            criarBotao('Encerrar Evento', 'warning', `Encerrar ${evento.nome}`, () => encerrarEvento(evento))
+        );
+        acoes.append(
             criarBotao('Excluir Evento', 'outline-danger', `Excluir ${evento.nome}`, () => excluirEvento(evento))
         );
+        const titulo = criarElemento('h5', 'card-title mb-1', evento.nome);
+        if (evento.encerrado_em) titulo.append(' ', criarElemento('span', 'badge bg-secondary', 'Encerrado'));
         corpo.append(
-            criarElemento('h5', 'card-title mb-1', evento.nome),
+            titulo,
             criarElemento('p', 'mb-1', `Data: ${formatarDia(evento.data_evento)} a ${formatarDia(evento.data_termino)}`),
             criarElemento('small', 'text-muted', `${coordenadores} coordenador(es), ${evento.escalados.length - coordenadores} equipista(s)`),
             acoes
@@ -154,6 +159,15 @@ function mostrarEventos() {
         cartao.append(corpo);
         return cartao;
     }) : [criarInformacao('Nenhum evento criado.')]));
+}
+
+async function encerrarEvento(evento) {
+    const { total, no_historico: historico } = await chamar(`/eventos/${evento.id}/encerrar`, 'POST', { confirmar: false });
+    if (!confirm(`Encerrar "${evento.nome}"?\n\n${total} pessoa(s) vão voltar para "Sem equipe", e os coordenadores voltam a ser equipistas.\n${historico} pessoa(s) confirmada(s) ficam com o evento no histórico.\n\nQuem está sem equipe sai das listas por equipe, inclusive de taxas, camisas e faltas. Confira os pagamentos pendentes antes.\n\nEsta ação não tem botão para desfazer.`)) return;
+    await chamar(`/eventos/${evento.id}/encerrar`, 'POST', { confirmar: true });
+    [pessoas] = await Promise.all([chamar('/pessoas'), carregarEventos()]);
+    mostrarPessoas();
+    avisar(`Evento encerrado. ${total} pessoa(s) voltaram para "Sem equipe"`);
 }
 
 async function excluirEvento(evento) {

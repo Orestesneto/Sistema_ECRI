@@ -15,6 +15,7 @@ const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { processarFotoPerfil } = require('../utils/foto');
 const { apenasNumeros, cpfValido } = require('../utils/cpf');
 const { mensagemSeParticipaDeOutroMovimento } = require('../utils/acessoMovimentos');
+const { encerrarEvento, listarServicos } = require('../utils/encerramentoEvento');
 const { obterConfiguracao, salvarConfiguracao } = require('../utils/configuracoes');
 const { criarNotificacoesParaUsuarios } = require('../utils/notificacoes');
 const { VALOR_BLUSA_UNICA, normalizarValorBlusa, obterValoresBlusa, recalcularValoresBlusasTodosUsuarios } = require('../utils/precoBlusa');
@@ -1396,9 +1397,12 @@ router.put('/pessoas-externas/:pessoa_id/equipe', verificarToken, verificarPerfi
       return res.status(400).json({ erro: 'Informe o evento antes de escalar para equipe' });
     }
 
-    const evento = await database.get('SELECT id FROM eventos WHERE id = ?', [eventoId]);
+    const evento = await database.get('SELECT id, encerrado_em FROM eventos WHERE id = ?', [eventoId]);
     if (!evento) {
       return res.status(400).json({ erro: 'Evento inválido' });
+    }
+    if (evento.encerrado_em) {
+      return res.status(400).json({ erro: 'Este evento já foi encerrado. Escolha outro ou crie um novo' });
     }
 
     const equipeNormalizada = normalizarEquipe(equipe);
@@ -1432,7 +1436,7 @@ router.put('/pessoas-externas/:pessoa_id/equipe', verificarToken, verificarPerfi
 router.get('/eventos', verificarToken, verificarPerfil(['equipe_dirigente']), async (req, res) => {
   try {
     const eventos = await database.all(`
-      SELECT e.id, e.nome, e.descricao, e.data_evento, e.data_termino, e.local, e.data_criacao,
+      SELECT e.id, e.nome, e.descricao, e.data_evento, e.data_termino, e.local, e.data_criacao, e.encerrado_em,
              u.nome_completo AS criado_por_nome
       FROM eventos e
       JOIN usuarios u ON e.criado_por = u.id
@@ -1493,9 +1497,12 @@ router.put('/eventos/:evento_id/escalacoes', verificarToken, verificarPerfil(['e
       return res.status(400).json({ erro: 'Evento inválido' });
     }
 
-    const evento = await database.get('SELECT id FROM eventos WHERE id = ?', [evento_id]);
+    const evento = await database.get('SELECT id, encerrado_em FROM eventos WHERE id = ?', [evento_id]);
     if (!evento) {
       return res.status(404).json({ erro: 'Evento nao encontrado' });
+    }
+    if (evento.encerrado_em) {
+      return res.status(400).json({ erro: 'Este evento já foi encerrado' });
     }
 
     if (!Array.isArray(escalacoes)) {
@@ -1523,6 +1530,32 @@ router.put('/eventos/:evento_id/escalacoes', verificarToken, verificarPerfil(['e
   } catch (err) {
     console.error(err);
     res.status(500).json({ erro: 'Erro ao atualizar escalacao do evento' });
+  }
+});
+
+// Todos voltam a "SEM EQUIPE" e equipista; quem serviu fica no histórico. Sem confirmar, só mostra os números.
+router.post('/eventos/:evento_id/encerrar', verificarToken, verificarPerfil(['equipe_dirigente']), async (req, res) => {
+  try {
+    const evento = await database.get('SELECT id, nome, encerrado_em FROM eventos WHERE id = ?', [Number(req.params.evento_id) || 0]);
+    if (!evento) return res.status(404).json({ erro: 'Evento não encontrado' });
+    const resumo = !evento.encerrado_em && await encerrarEvento({
+      movimento: 'ECRI', evento, autorId: req.usuario.id, confirmar: req.body.confirmar === true
+    });
+    if (!resumo) return res.status(409).json({ erro: 'Este evento já foi encerrado' });
+    res.json(resumo);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ erro: 'Erro ao encerrar evento. Nada foi alterado' });
+  }
+});
+
+router.get('/historico-servicos/:tipo/:id', verificarToken, verificarPerfil(['equipe_dirigente']), async (req, res) => {
+  try {
+    if (!['usuario', 'externo'].includes(req.params.tipo)) return res.status(400).json({ erro: 'Tipo de cadastro inválido' });
+    res.json(await listarServicos(req.params.tipo, Number(req.params.id) || 0));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ erro: 'Erro ao carregar histórico' });
   }
 });
 
@@ -1601,9 +1634,12 @@ router.put('/escalar-equipe/:usuario_id', verificarToken, verificarPerfil(['equi
       return res.status(400).json({ erro: 'Informe o evento antes de escalar para equipe' });
     }
 
-    const evento = await database.get('SELECT id FROM eventos WHERE id = ?', [eventoId]);
+    const evento = await database.get('SELECT id, encerrado_em FROM eventos WHERE id = ?', [eventoId]);
     if (!evento) {
       return res.status(400).json({ erro: 'Evento inválido' });
+    }
+    if (evento.encerrado_em) {
+      return res.status(400).json({ erro: 'Este evento já foi encerrado. Escolha outro ou crie um novo' });
     }
 
     const equipeNormalizada = normalizarEquipe(equipe);

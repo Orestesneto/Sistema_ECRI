@@ -446,7 +446,7 @@ test('área dos movimentos', async t => {
     assert.deepEqual([visto.impedida, visto.impedimento, visto.lista_espera], [false, null, false]);
 
     assert.equal((await por(token, '/auditoria')).corpo.edicao.nome, 'DIRIGENTE');
-    assert.deepEqual((await por(tokenEc, '/auditoria')).corpo, { inclusao: null, edicao: null });
+    assert.deepEqual((await por(tokenEc, '/auditoria')).corpo, { inclusao: null, edicao: null, servicos: [] });
     await database.run("UPDATE movimento_participacoes SET perfil = 'coordenador', equipe = 'Cozinha' WHERE movimento = 'EC' AND usuario_id = (SELECT id FROM usuarios WHERE cpf = ?)", [CPF_DIRIGENTE.EC]);
     for (const [caminho, dados] of [['/lista-espera', { lista_espera: true }], ['/impedimento', { impedida: true, motivos: ['Outros'], outro: 'x' }]]) {
       assert.equal((await por(tokenEc, caminho, 'PUT', dados)).status, 403);
