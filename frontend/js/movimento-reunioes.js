@@ -32,33 +32,37 @@ function listarReunioes() {
         $('reunioes').replaceChildren(vazio);
         return;
     }
-    $('reunioes').replaceChildren(...reunioes.map(reuniao => {
-        const item = document.createElement('div');
-        item.className = 'card mb-3';
+    const linhas = criarElemento('div', 'row');
+    linhas.append(...reunioes.map(reuniao => {
+        const coluna = criarElemento('div', 'col-md-6 mb-3');
+        const item = criarElemento('div', 'card');
         const corpo = document.createElement('div');
         corpo.className = 'card-body';
         const titulo = document.createElement('h5');
         titulo.className = 'card-title';
         titulo.textContent = reuniao.titulo;
-        const detalhe = document.createElement('div');
-        detalhe.className = 'text-muted small mb-2';
-        detalhe.textContent = [
-            reuniao.data.split('-').reverse().join('/'), reuniao.hora, reuniao.local, reuniao.equipe || 'Todas as equipes'
-        ].join(' · ');
+        const detalhes = [
+            ['Data', reuniao.data.split('-').reverse().join('/')], ['Horário', reuniao.hora], ['Local', reuniao.local],
+            ['Participantes', reuniao.equipe ? `Equipe ${reuniao.equipe}` : 'Todas as equipes'],
+            ...(reuniao.minha_presenca ? [['Sua presença', PRESENCAS[reuniao.minha_presenca]]] : [])
+        ].map(([rotulo, valor]) => {
+            const linha = criarElemento('p', 'card-text small mb-2');
+            linha.append(criarElemento('strong', '', `${rotulo}: `), valor);
+            return linha;
+        });
         const acoes = document.createElement('div');
         acoes.className = 'd-flex flex-wrap gap-2';
-        const presenca = document.createElement('div');
-        presenca.className = 'small';
-        if (reuniao.minha_presenca) presenca.textContent = `Sua presença: ${PRESENCAS[reuniao.minha_presenca]}`;
         if (reuniao.pode_gerenciar) acoes.append(
             criarBotao('Chamada', 'outline-primary', `Chamada de ${reuniao.titulo}`, () => abrirChamada(reuniao)),
             criarBotao('Editar', 'outline-secondary', `Editar ${reuniao.titulo}`, () => editarReuniao(reuniao)),
             criarBotao('Excluir', 'outline-danger', `Excluir ${reuniao.titulo}`, () => excluirReuniao(reuniao))
         );
-        corpo.append(titulo, detalhe, presenca, acoes);
+        corpo.append(titulo, document.createElement('hr'), ...detalhes, acoes);
         item.append(corpo);
-        return item;
+        coluna.append(item);
+        return coluna;
     }));
+    $('reunioes').replaceChildren(linhas);
 }
 
 function editarReuniao(reuniao) {

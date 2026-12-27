@@ -9,7 +9,13 @@
     <link rel="stylesheet" href="css/style.css">
     <style>dialog:not([open]) { display: none; }
         #resumoFoto > * { width: 160px; height: 160px; margin: 0 auto 1rem; }
-        dialog .modal-body { max-height: 80vh; overflow-y: auto; }
+        /* .modal-content prende a janela ao topo da página: aqui ela acompanha a tela, como no ECRI. */
+        dialog.modal-content { position: fixed; inset: 0; height: fit-content; margin: 1.75rem auto auto; }
+        #resumo, #fotoGrande { margin: auto; }
+        dialog .modal-body { max-height: calc(100vh - 8rem); overflow-y: auto; }
+        dialog::backdrop { background: rgba(0, 0, 0, .5); }
+        html:has(dialog:modal) { overflow: hidden; scrollbar-gutter: stable; }
+        #aviso { position: sticky; top: .5rem; z-index: 10; }
         .foto-pequena > * { width: 40px; height: 40px; flex-basis: 40px; font-size: 1rem; cursor: default; }
     </style>
 </head>
@@ -72,56 +78,147 @@
 
         <div class="tab-content">
             <div id="painelPerfil" class="tab-pane">
-                <h3>Meus Dados</h3>
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <div id="perfilFoto"></div>
-                    <p class="mb-0" id="resumoPerfil"></p>
-                </div>
-                <form id="formPerfil" class="row g-3">
-                    <div class="col-md-4">
-                        <label class="form-label" for="perfilTelefone">Telefone</label>
-                        <input class="form-control" id="perfilTelefone" required>
+                <form class="row" id="formPerfil">
+                    <div class="col-md-6">
+                        <h3>Meus Dados</h3>
+                        <p class="text-muted" id="resumoPerfil"></p>
+                            <div class="mb-3">
+                                <label class="form-label" for="perfilEmail">Email</label>
+                                <input class="form-control" id="perfilEmail" disabled>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="perfilNome">Nome Completo</label>
+                                <input class="form-control" id="perfilNome" disabled>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="perfilCracha">Nome para o Crachá</label>
+                                <input class="form-control" id="perfilCracha" maxlength="60" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="perfilTelefone">Telefone</label>
+                                <input class="form-control" id="perfilTelefone" inputmode="tel" required>
+                            </div>
+                            <div class="mb-3">
+                                <span class="form-label d-block">A qual paróquia você pertence?</span>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="perfilParoquia" id="perfilParoquiaGuia" value="NOSSA SENHORA DA GUIA" required>
+                                    <label class="form-check-label" for="perfilParoquiaGuia">Nossa Senhora da Guia</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="perfilParoquia" id="perfilParoquiaPedro" value="SAO PEDRO E SAO PAULO" required>
+                                    <label class="form-check-label" for="perfilParoquiaPedro">São Pedro e São Paulo</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="perfilParoquia" id="perfilParoquiaOutras" value="OUTRAS" required>
+                                    <label class="form-check-label" for="perfilParoquiaOutras">Outras. Qual?</label>
+                                </div>
+                            </div>
+                            <div class="mb-3" id="campoOutraParoquia" style="display:none;">
+                                <label class="form-label" for="perfilOutraParoquia">Nome da paróquia</label>
+                                <input class="form-control" id="perfilOutraParoquia">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="perfilAno">Qual o ano que você fez o encontro?</label>
+                                <input class="form-control" id="perfilAno" inputmode="numeric" maxlength="4" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="perfilArquivoFoto">Foto de Perfil</label>
+                                <input type="file" class="form-control" id="perfilArquivoFoto" accept=".jpg,.jpeg,.png,.heif,.heic,.webp,image/jpeg,image/png,image/heif,image/heic,image/webp">
+                                <small class="text-muted">Formatos: JPG, PNG, HEIF ou WEBP (max 3MB)</small>
+                            </div>
+                            <div class="mb-3" id="perfilFoto"></div>
+                            <div id="camposExperiencia"></div>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label" for="perfilParoquia">Paróquia</label>
-                        <input class="form-control" id="perfilParoquia" list="paroquias" required>
+                    <div class="col-md-6">
+                        <h3>Restrições e Informações Médicas</h3>
+                        <div class="mb-3">
+                            <label class="form-label d-block">Possui restrição médica?</label>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="radio" name="temRestricaoMedica" id="temRestricaoMedicaSim" value="sim">
+                                <label class="form-check-label" for="temRestricaoMedicaSim">Sim</label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="radio" name="temRestricaoMedica" id="temRestricaoMedicaNao" value="nao">
+                                <label class="form-check-label" for="temRestricaoMedicaNao">Não</label>
+                            </div>
+                        </div>
+                        <div class="mb-3" id="campoRestricaoMedica" style="display:none;">
+                            <label class="form-label" for="textoRestricaoMedica">Qual restrição médica?</label>
+                            <input type="text" class="form-control" id="textoRestricaoMedica" maxlength="500" placeholder="Ex: Alergia, Diabetes...">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label d-block">Possui restrição alimentar?</label>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="radio" name="temRestricaoAlimentar" id="temRestricaoAlimentarSim" value="sim">
+                                <label class="form-check-label" for="temRestricaoAlimentarSim">Sim</label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="radio" name="temRestricaoAlimentar" id="temRestricaoAlimentarNao" value="nao">
+                                <label class="form-check-label" for="temRestricaoAlimentarNao">Não</label>
+                            </div>
+                        </div>
+                        <div class="mb-3" id="campoRestricaoAlimentar" style="display:none;">
+                            <label class="form-label" for="textoRestricaoAlimentar">Qual restrição alimentar?</label>
+                            <input type="text" class="form-control" id="textoRestricaoAlimentar" maxlength="500" placeholder="Ex: Vegetariano, Alérgico...">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label d-block">Possui restrição à medicação?</label>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="radio" name="temRestricaoMedicacao" id="temRestricaoMedicacaoSim" value="sim">
+                                <label class="form-check-label" for="temRestricaoMedicacaoSim">Sim</label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="radio" name="temRestricaoMedicacao" id="temRestricaoMedicacaoNao" value="nao">
+                                <label class="form-check-label" for="temRestricaoMedicacaoNao">Não</label>
+                            </div>
+                        </div>
+                        <div class="mb-3" id="campoRestricaoMedicacao" style="display:none;">
+                            <label class="form-label" for="textoRestricaoMedicacao">Qual restrição à medicação?</label>
+                            <input type="text" class="form-control" id="textoRestricaoMedicacao" maxlength="500" placeholder="Ex: Alérgico a Penicilina...">
+                        </div>
                     </div>
-                    <div class="col-12"><button class="btn btn-success" type="submit">Salvar meus dados</button></div>
+                    <div class="col-12"><button class="btn btn-primary" type="submit">Salvar Alterações</button></div>
                 </form>
             </div>
 
             <div id="painelRelatorio" class="tab-pane">
                 <div class="row g-3">
-                    <div class="col-6 col-md-3"><div class="card text-white bg-primary"><div class="card-body"><h5 class="card-title">Total de Usuários</h5><h2 id="totalUsuarios">-</h2></div></div></div>
-                    <div class="col-6 col-md-3"><div class="card text-white bg-success"><div class="card-body"><h5 class="card-title">Confirmados</h5><h2 id="totalConfirmados">-</h2></div></div></div>
-                    <div class="col-6 col-md-3"><div class="card text-white bg-warning"><div class="card-body"><h5 class="card-title">Pendentes</h5><h2 id="totalPendentes">-</h2></div></div></div>
-                    <div class="col-6 col-md-3"><div class="card text-white bg-info"><div class="card-body"><h5 class="card-title">Coordenadores</h5><h2 id="totalCoordenadores">-</h2></div></div></div>
+                    <div class="col-md-3"><div class="card text-white bg-primary"><div class="card-body"><h5 class="card-title">Total de Usuários</h5><h2 id="totalUsuarios">-</h2></div></div></div>
+                    <div class="col-md-3"><div class="card text-white bg-success"><div class="card-body"><h5 class="card-title">Confirmados</h5><h2 id="totalConfirmados">-</h2></div></div></div>
+                    <div class="col-md-3"><div class="card text-white bg-warning"><div class="card-body"><h5 class="card-title">Pendentes</h5><h2 id="totalPendentes">-</h2></div></div></div>
+                    <div class="col-md-3"><div class="card text-white bg-info"><div class="card-body"><h5 class="card-title">Coordenadores</h5><h2 id="totalCoordenadores">-</h2></div></div></div>
                 </div>
-                <div class="card border-secondary mt-3"><div class="card-body"><h5 class="card-title">Total ponderado nas equipes</h5><h2 id="totalPonderado">-</h2><p class="text-muted small mb-0">Cada casal conta como 2 pessoas.</p></div></div>
+                <div class="row g-3 mt-1">
+                    <div class="col-md-6"><div class="card border-secondary"><div class="card-body"><h5 class="card-title">Pessoas escaladas nas equipes</h5><h2 id="totalEscalados">-</h2></div></div></div>
+                    <div class="col-md-6"><div class="card border-secondary"><div class="card-body"><h5 class="card-title">Total ponderado nas equipes</h5><h2 id="totalPonderado">-</h2></div></div></div>
+                </div>
                 <h4 class="mt-4">Situação por equipe</h4>
                 <div id="resumoEquipes"></div>
             </div>
 
             <div id="painelUsuarios" class="tab-pane">
                 <h3>Gerenciar Usuários</h3>
-                <h4 class="h5 mt-3">Cadastrar pessoa</h4>
                 <form class="row g-3" id="formCadastro">
                     <p class="text-muted mb-0" id="ajudaCadastro"></p>
-                    <div class="col-md-8">
+                    <div class="col-md-3">
                         <label class="form-label" for="novoNome" id="rotuloNovoNome">Nome completo</label>
                         <input class="form-control" id="novoNome" maxlength="150" autocomplete="off" required>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label" for="novoTelefone">Telefone com DDD</label>
-                        <input class="form-control" id="novoTelefone" inputmode="tel" autocomplete="off" required>
+                    <div class="col-md-2">
+                        <label class="form-label" for="novoTelefone">Telefone</label>
+                        <input class="form-control" id="novoTelefone" inputmode="tel" placeholder="83999999999" autocomplete="off" required>
                     </div>
-                    <div class="col-8">
+                    <div class="col-md-2">
                         <label class="form-label" for="novaParoquia">Paróquia</label>
                         <input class="form-control" id="novaParoquia" list="paroquias" required>
                     </div>
-                    <div class="col-4">
+                    <div class="col-md-2">
                         <label class="form-label" for="novoAno">Ano do encontro</label>
                         <input class="form-control" id="novoAno" inputmode="numeric" maxlength="4" required>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="novaEquipe">Equipe</label>
+                        <select class="form-select" id="novaEquipe"></select>
                     </div>
                     <fieldset class="col-12" id="camposEac" hidden>
                         <div class="form-check mb-2">
@@ -139,12 +236,27 @@
                             </div>
                         </div>
                     </fieldset>
-                    <div class="col-12"><button class="btn btn-success" type="submit">Cadastrar</button></div>
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="novaEspera">
+                            <label class="form-check-label" for="novaEspera">Adicionar na Lista de Espera</label>
+                        </div>
+                    </div>
+                    <div class="col-md-2"><button class="btn btn-success w-100" type="submit">Adicionar</button></div>
                 </form>
                 <hr>
-                <label class="form-label" for="buscaUsuarios">Buscar por nome ou telefone</label>
-                <input type="search" class="form-control mb-3" id="buscaUsuarios" placeholder="Digite o nome ou telefone">
+                <div class="row g-3 mb-3">
+                    <div class="col-md-10">
+                        <label class="form-label" for="buscaUsuarios">Buscar por nome ou telefone</label>
+                        <input type="search" class="form-control" id="buscaUsuarios" placeholder="Digite o nome ou telefone">
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end">
+                        <button type="button" class="btn btn-outline-secondary w-100" id="limparBuscaUsuarios">Limpar</button>
+                    </div>
+                </div>
                 <div id="tabelaUsuarios"></div>
+                <h4 class="mt-4">Pessoas sem cadastro</h4>
+                <div id="tabelaExternos"></div>
             </div>
 
             <div id="painelEventos" class="tab-pane">
@@ -225,6 +337,14 @@
 
             <div id="painelConfiguracoes" class="tab-pane">
                 <h3>Configurações</h3>
+                <form class="row g-3 mt-1" id="formPaginaInicial">
+                    <div class="col-md-6">
+                        <label class="form-label" for="paginaInicial">Página inicial</label>
+                        <select class="form-select" id="paginaInicial"></select>
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end"><button class="btn btn-primary w-100" type="submit">Salvar Configurações</button></div>
+                </form>
+                <h3 class="mt-4">Configurações do Encontro</h3>
                 <form class="row g-3" id="formConfiguracoes">
                     <div class="col-md-6">
                         <label class="form-label" for="configNome">Nome do encontro</label>
@@ -389,6 +509,7 @@
     <dialog id="editorEscala" class="modal-content p-0" style="width: min(620px, 94vw);" aria-labelledby="tituloEscala">
         <div class="modal-header">
             <h5 class="modal-title" id="tituloEscala"></h5>
+            <button type="button" class="btn-close" id="fecharEscala" aria-label="Fechar"></button>
         </div>
         <div class="modal-body">
         <form id="formEscala">
@@ -399,7 +520,6 @@
             <p class="text-danger" id="escalaErro" role="alert"></p>
             <div class="d-flex justify-content-between">
                 <button class="btn btn-primary" type="submit">Salvar escala do evento</button>
-                <button class="btn btn-secondary" id="fecharEscala" type="button">Fechar</button>
             </div>
         </form>
         </div>
@@ -408,16 +528,17 @@
     <dialog id="janelaFaltas" class="modal-content p-0" style="width: min(800px, 94vw);" aria-labelledby="tituloFaltas">
         <div class="modal-header">
             <h5 class="modal-title" id="tituloFaltas"></h5>
+            <button type="button" class="btn-close" id="fecharFaltas" aria-label="Fechar"></button>
         </div>
         <div class="modal-body">
             <div id="conteudoFaltas"></div>
-            <button class="btn btn-secondary mt-3" id="fecharFaltas" type="button">Fechar</button>
         </div>
     </dialog>
 
     <dialog id="editorReuniao" class="modal-content p-0" style="width: min(520px, 94vw);" aria-labelledby="tituloReuniao">
         <div class="modal-header">
             <h5 class="modal-title" id="tituloReuniao"></h5>
+            <button type="button" class="btn-close" id="fecharReuniao" aria-label="Fechar"></button>
         </div>
         <div class="modal-body">
         <form id="formReuniao">
@@ -436,7 +557,6 @@
             <p class="text-danger" id="reuniaoErro" role="alert"></p>
             <div class="d-flex justify-content-between">
                 <button class="btn btn-primary" type="submit">Salvar reunião</button>
-                <button class="btn btn-secondary" id="fecharReuniao" type="button">Fechar</button>
             </div>
         </form>
         </div>
@@ -445,6 +565,7 @@
     <dialog id="chamada" class="modal-content p-0" style="width: min(620px, 94vw);" aria-labelledby="tituloChamada">
         <div class="modal-header">
             <h5 class="modal-title" id="tituloChamada"></h5>
+            <button type="button" class="btn-close" id="fecharChamada" aria-label="Fechar"></button>
         </div>
         <div class="modal-body">
         <form id="formChamada">
@@ -452,7 +573,6 @@
             <p class="text-danger" id="chamadaErro" role="alert"></p>
             <div class="d-flex justify-content-between">
                 <button class="btn btn-primary" id="salvarChamada" type="submit">Salvar chamada</button>
-                <button class="btn btn-secondary" id="fecharChamada" type="button">Fechar</button>
             </div>
         </form>
         </div>
@@ -465,9 +585,15 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="js/tabelas-responsivas.js?v=20260702-cards-mobile"></script>
-    <script src="js/movimento-reunioes.js?v=20261227-abas"></script>
-    <script src="js/movimento-resumo.js?v=20261227-resumo"></script>
-    <script src="js/movimento-dirigente.js?v=20261227-resumo"></script>
-    <script src="js/movimento.js?v=20261227-fotos"></script>
+    <script src="js/paroquia.js"></script>
+    <script src="js/perfil-experiencia.js?v=20260914-pombo-correio"></script>
+    <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+    <script src="js/foto-perfil.js?v=20260813-40960-bytes-supabase"></script>
+    <script src="js/restricoes-sim-nao.js?v=20260626"></script>
+    <script src="js/movimento-perfil.js?v=20261227-telas"></script>
+    <script src="js/movimento-reunioes.js?v=20261227-telas"></script>
+    <script src="js/movimento-resumo.js?v=20261227-telas"></script>
+    <script src="js/movimento-dirigente.js?v=20261227-telas"></script>
+    <script src="js/movimento.js?v=20261227-telas"></script>
 </body>
 </html>

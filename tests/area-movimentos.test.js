@@ -455,6 +455,32 @@ test('área dos movimentos', async t => {
     assert.equal((await api(`/movimentos/pessoas/usuario/${jovem}/lista-espera`, { token, metodo: 'PUT', dados: { lista_espera: true } })).status, 404);
   });
 
+  await t.test('meu perfil completo grava os mesmos campos do ECRI', async () => {
+    const { corpo: { token: tokenEc } } = await entrar('EC');
+    const { corpo: antes } = await api('/movimentos/meu-perfil', { token: tokenEc });
+    const dados = {
+      telefone: antes.telefone, paroquia: 'Nossa Senhora da Guia', nome_cracha: 'Cracha Novo', ano_encontro: '2020',
+      restricao_medica: 'Asma', restricao_alimentar: 'Não', restricao_medicacao: 'Não',
+      toca_instrumento: 'sim', instrumentos: 'violao', canta: 'nao', equipes_servidas: ['BANDINHA'], perfil: 'x', cpf: '1'
+    };
+    const salvar = extra => api('/movimentos/meu-perfil', { token: tokenEc, metodo: 'PUT', dados: { ...dados, ...extra } });
+    for (const invalido of [{ ano_encontro: '12' }, { ano_encontro: '' }, { nome_cracha: ' ' }, { restricao_medica: '' }, { foto_perfil: 'texto' }]) {
+      assert.equal((await salvar(invalido)).status, 400, JSON.stringify(invalido));
+    }
+    assert.equal((await salvar()).status, 200);
+    const depois = (await api('/movimentos/meu-perfil', { token: tokenEc })).corpo;
+    assert.deepEqual(
+      [depois.nome_cracha, depois.ano_encontro, depois.restricao_medica, depois.instrumentos, depois.equipes_servidas, depois.paroquia],
+      ['Cracha Novo', '2020', 'Asma', 'VIOLAO', '["BANDINHA"]', 'NOSSA SENHORA DA GUIA']
+    );
+    assert.equal(depois.senha, undefined);
+    const foto = 'data:image/png;base64,iVBORw0KGgo=';
+    const lerFoto = async () => (await database.get('SELECT foto_perfil AS f, cpf FROM usuarios WHERE cpf = ?', [CPF_DIRIGENTE.EC])).f;
+    assert.equal((await salvar({ foto_perfil: foto })).status, 200);
+    assert.equal((await salvar({ foto_perfil: null })).status, 200);
+    assert.equal(await lerFoto(), foto, 'salvar sem foto nova mantém a atual');
+  });
+
   await t.test('busca pessoas por nome, telefone ou CPF para definir o dirigente', async () => {
     const jose = await criarUsuario('JOSÉ DA CONCEIÇÃO', 'EC', '(83) 98877-6655', { cpf: '15350946056' });
     const semCpf = await criarUsuario('JOSE SEM CPF', 'EC', '83988770000');

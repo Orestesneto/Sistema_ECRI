@@ -5,7 +5,7 @@ let eventos = [];
 let eventoAtual = null;
 let escalaEvento = new Map();
 let faltas = new Map();
-let paginaUsuarios = 1;
+const paginas = { usuario: 1, externo: 1 };
 
 const formatarDia = data => data.split('-').reverse().join('/');
 const chavePessoa = pessoa => `${pessoa.tipo}:${pessoa.id}`;
@@ -45,6 +45,7 @@ function mostrarRelatorio() {
     $('totalConfirmados').textContent = todos.filter(pessoa => pessoa.status === 'confirmado').length;
     $('totalPendentes').textContent = todos.filter(pessoa => pessoa.status === 'pendente').length;
     $('totalCoordenadores').textContent = todos.filter(pessoa => pessoa.perfil === 'coordenador').length;
+    $('totalEscalados').textContent = escalados.length;
     $('totalPonderado').textContent = somar(escalados);
 
     const resumir = lista => [
@@ -81,33 +82,55 @@ function criarAcoes(...botoes) {
     return caixa;
 }
 
-function mostrarUsuarios() {
-    const encontradas = filtrarPessoas($('buscaUsuarios').value);
-    const paginas = Math.max(1, Math.ceil(encontradas.length / LINHAS_POR_PAGINA));
-    paginaUsuarios = Math.min(paginaUsuarios, paginas);
-    const inicio = (paginaUsuarios - 1) * LINHAS_POR_PAGINA;
+const criarStatus = pessoa => criarElemento('span', `badge bg-${CORES_STATUS[pessoa.status]}`, STATUS[pessoa.status]);
+
+function criarPerfil({ perfil }) {
     const cores = { equipista: 'info', coordenador: 'success', equipe_dirigente: 'danger' };
+    return perfil ? criarElemento('span', `badge bg-${cores[perfil]}`, perfil === 'equipe_dirigente' ? 'Dirigente' : PERFIS[perfil].nome) : '-';
+}
+
+function mostrarTabelaPessoas(tipo, destino, colunas, vazio) {
+    const encontradas = filtrarPessoas($('buscaUsuarios').value).filter(pessoa => pessoa.tipo === tipo);
+    const ultima = Math.max(1, Math.ceil(encontradas.length / LINHAS_POR_PAGINA));
+    const pagina = paginas[tipo] = Math.min(paginas[tipo], ultima);
+    if (!encontradas.length) return $(destino).replaceChildren(criarInformacao(vazio));
+    const inicio = (pagina - 1) * LINHAS_POR_PAGINA;
     const tabela = criarTabela(
-        ['Foto', 'Nome', 'Telefone', 'Perfil', 'Equipe', 'Status', 'Ação'],
+        [...colunas.map(([titulo]) => titulo), 'Ação'],
         encontradas.slice(inicio, inicio + LINHAS_POR_PAGINA).map(pessoa => [
-            criarFotoPequena(pessoa), pessoa.nome_completo, pessoa.telefone || '-',
-            pessoa.perfil ? criarElemento('span', `badge bg-${cores[pessoa.perfil]}`, PERFIS[pessoa.perfil].nome) : '-',
-            pessoa.equipe || '-',
-            criarElemento('span', `badge bg-${CORES_STATUS[pessoa.status]}`, STATUS[pessoa.status]),
+            ...colunas.map(([, valor]) => valor(pessoa)),
             criarAcoes(
                 criarBotao('Editar', 'secondary', `Editar ${pessoa.nome_completo}`, () => abrirEdicao(pessoa)),
                 criarBotao('Escalar', 'primary', `Escalar ${pessoa.nome_completo}`, () => abrirEscalar(pessoa))
             )
         ])
     );
-    const navegar = (texto, pagina) => {
-        const botao = criarBotao(texto, 'outline-primary', `${texto} página`, () => { paginaUsuarios = pagina; mostrarUsuarios(); });
-        botao.disabled = pagina < 1 || pagina > paginas;
+    const navegar = (texto, nova) => {
+        const botao = criarBotao(texto, 'outline-primary', `${texto} página`, () => { paginas[tipo] = nova; mostrarUsuarios(); });
+        botao.disabled = nova < 1 || nova > ultima;
         return botao;
     };
     const navegacao = criarElemento('nav', 'd-flex align-items-center justify-content-center gap-3 mt-3');
-    navegacao.append(navegar('Anterior', paginaUsuarios - 1), criarElemento('span', '', `${paginaUsuarios} de ${paginas}`), navegar('Próxima', paginaUsuarios + 1));
-    $('tabelaUsuarios').replaceChildren(encontradas.length ? tabela : criarInformacao('Ninguém encontrado.'), ...(paginas > 1 ? [navegacao] : []));
+    navegacao.append(navegar('Anterior', pagina - 1), criarElemento('span', '', `${pagina} de ${ultima}`), navegar('Próxima', pagina + 1));
+    $(destino).replaceChildren(tabela, ...(ultima > 1 ? [navegacao] : []));
+}
+
+function mostrarUsuarios() {
+    const foto = ['Foto', criarFotoPequena];
+    const nome = ['Nome', pessoa => pessoa.nome_completo];
+    const telefone = ['Telefone', pessoa => pessoa.telefone || '-'];
+    const equipe = ['Equipe', pessoa => pessoa.equipe || '-'];
+    const status = ['Status', criarStatus];
+    mostrarTabelaPessoas('usuario', 'tabelaUsuarios', [foto, nome, telefone, ['Perfil', criarPerfil], equipe, status], 'Nenhum usuário encontrado.');
+    mostrarTabelaPessoas(
+        'externo', 'tabelaExternos',
+        [foto, nome, telefone, ['Movimento', pessoa => pessoa.movimento_origem || '-'], equipe, status], 'Nenhuma pessoa sem cadastro encontrada.'
+    );
+}
+
+function buscarUsuarios() {
+    Object.assign(paginas, { usuario: 1, externo: 1 });
+    mostrarUsuarios();
 }
 
 function mostrarEventos() {
@@ -224,9 +247,9 @@ function limparAbasDirigente() {
     eventoAtual = null;
     escalaEvento = new Map();
     faltas = new Map();
-    paginaUsuarios = 1;
+    Object.assign(paginas, { usuario: 1, externo: 1 });
     $('buscaUsuarios').value = '';
-    ['resumoEquipes', 'tabelaUsuarios', 'listaEventos', 'listaEscala', 'equipesFaltas', 'conteudoFaltas'].forEach(id => $(id).replaceChildren());
+    ['resumoEquipes', 'tabelaUsuarios', 'tabelaExternos', 'listaEventos', 'listaEscala', 'equipesFaltas', 'conteudoFaltas'].forEach(id => $(id).replaceChildren());
 }
 
 function configurarAbasDirigente() {
@@ -250,7 +273,8 @@ function configurarAbasDirigente() {
         avisar('Escala do evento salva');
     }, err => { $('escalaErro').textContent = err.message; });
     $('buscaEscala').addEventListener('input', mostrarEscala);
-    $('buscaUsuarios').addEventListener('input', () => { paginaUsuarios = 1; mostrarUsuarios(); });
+    $('buscaUsuarios').addEventListener('input', buscarUsuarios);
+    document.getElementById('limparBuscaUsuarios').addEventListener('click', () => { $('buscaUsuarios').value = ''; buscarUsuarios(); });
     document.getElementById('fecharEscala').addEventListener('click', () => $('editorEscala').close());
     document.getElementById('fecharFaltas').addEventListener('click', () => $('janelaFaltas').close());
 }

@@ -4,6 +4,8 @@ const { filtrarExternosJaCadastrados } = require('../utils/cadastroParticipantes
 const { obterConfiguracao, salvarConfiguracao } = require('../utils/configuracoes');
 const { apenasNumeros } = require('../utils/cpf');
 const { EQUIPES } = require('../utils/equipes');
+const { normalizarExperienciaPerfil } = require('../utils/experienciaPerfil');
+const { processarFotoPerfil } = require('../utils/foto');
 const { registrarHistorico } = require('../utils/historico');
 const { normalizarMotivosImpedimentoServir } = require('../utils/impedimentoServir');
 const { normalizarAnoEncontro, anoEncontroValido } = require('../utils/anoEncontro');
@@ -278,7 +280,7 @@ router.post('/pessoas', exigirPerfil(DIRIGENTE), rota(async (req, res) => {
   });
 }));
 
-async function salvarContato(req, res, tipo, pessoa) {
+async function salvarContato(req, res, tipo, pessoa, outros = {}) {
   const telefone = normalizarCampoTelefoneContato(req.body.telefone);
   const paroquia = normalizarParoquia(req.body.paroquia);
   if (!paroquiaValida(paroquia)) return res.status(400).json({ erro: 'Informe a paróquia' });
@@ -293,8 +295,8 @@ async function salvarContato(req, res, tipo, pessoa) {
 
   await database.transaction(async () => {
     await database.run(
-      `UPDATE ${TABELA_POR_TIPO[tipo]} SET telefone = ?, paroquia = ? WHERE id = ?`,
-      [telefone, paroquia, pessoa.id]
+      `UPDATE ${TABELA_POR_TIPO[tipo]} SET ${['telefone', 'paroquia', ...Object.keys(outros)].map(campo => `${campo} = ?`).join(', ')} WHERE id = ?`,
+      [telefone, paroquia, ...Object.values(outros), pessoa.id]
     );
     await registrarHistorico(req.membro.id, 'contato_editado_por_movimento', {
       movimento: req.movimento, alterado_por: req.membro.id, tipo_cadastro: tipo, pessoa_id: pessoa.id,
@@ -310,11 +312,46 @@ router.put('/pessoas/:tipo/:id/contato', exigirPerfil(DIRIGENTE), carregarPessoa
 
 router.get('/meu-perfil', rota(async (req, res) => {
   const { nome_completo, telefone, paroquia, movimento_origem, status, equipe } = req.membro;
+  const outros = await database.get(
+    `SELECT email, nome_cracha, ano_encontro, restricao_medica, restricao_alimentar, restricao_medicacao,
+            toca_instrumento, instrumentos, canta, equipes_servidas
+     FROM usuarios WHERE id = ?`,
+    [req.membro.id]
+  );
   const foto = criarLinkFoto({ tipo: 'usuario', id: req.membro.id, usuarioId: req.membro.id, movimento: req.movimento });
-  res.json({ nome_completo, telefone, paroquia, movimento_origem, status, equipe, foto });
+  res.json({ ...outros, nome_completo, telefone, paroquia, movimento_origem, status, equipe, foto });
 }));
 
-router.put('/meu-perfil', rota((req, res) => salvarContato(req, res, 'usuario', req.membro)));
+// Os mesmos campos do Meu Perfil do ECRI. Sem o ano do encontro, altera só o contato.
+async function lerPerfilCompleto(dados) {
+  if (dados.ano_encontro === undefined) return {};
+  const texto = valor => String(valor || '').trim().slice(0, 500);
+  if (!anoEncontroValido(dados.ano_encontro)) return { erro: 'Ano do encontro inválido' };
+  if (!texto(dados.nome_cracha)) return { erro: 'Informe o nome para o crachá' };
+  const restricoes = ['restricao_medica', 'restricao_alimentar', 'restricao_medicacao'];
+  if (restricoes.some(campo => !texto(dados[campo]))) return { erro: 'Informe as restrições' };
+  const { erro, fotoPerfil } = await processarFotoPerfil(dados.foto_perfil);
+  if (erro) return { erro };
+  const experiencia = normalizarExperienciaPerfil(dados);
+  return {
+    campos: {
+      nome_cracha: texto(dados.nome_cracha),
+      ano_encontro: normalizarAnoEncontro(dados.ano_encontro),
+      ...Object.fromEntries(restricoes.map(campo => [campo, texto(dados[campo])])),
+      toca_instrumento: experiencia.tocaInstrumento,
+      instrumentos: experiencia.instrumentos,
+      canta: experiencia.canta,
+      equipes_servidas: experiencia.equipesServidasJson,
+      ...(fotoPerfil && { foto_perfil: fotoPerfil })
+    }
+  };
+}
+
+router.put('/meu-perfil', rota(async (req, res) => {
+  const { erro, campos } = await lerPerfilCompleto(req.body);
+  if (erro) return res.status(400).json({ erro });
+  await salvarContato(req, res, 'usuario', req.membro, campos);
+}));
 
 // O responsável só interessa ao EAC e só às pessoas que vieram dele.
 function exigirPessoaDoEac(req, res, next) {

@@ -1,5 +1,6 @@
 const API_MOVIMENTOS = `${window.location.origin}/api/movimentos`;
 const CHAVE_TOKEN = 'tokenMovimento';
+const CHAVE_PAGINA_INICIAL = 'paginaInicialMovimento';
 const STATUS = { '': 'Sem convite', pendente: 'Pendente', confirmado: 'Confirmado', contato_errado: 'Contato errado', negou: 'Negou', desistiu: 'Desistiu' };
 const CORES_STATUS = { '': 'secondary', pendente: 'warning', confirmado: 'success', contato_errado: 'dark', negou: 'danger', desistiu: 'secondary' };
 const $ = id => document.getElementById(id);
@@ -35,13 +36,16 @@ async function chamar(caminho, metodo = 'GET', dados) {
     return corpo;
 }
 
-// O aviso aparece na tela que estiver aberta: login ou área.
+// O aviso aparece na tela que estiver aberta: login ou área. O de sucesso some sozinho; o de erro fica.
+let sumirAviso;
 function avisar(texto, tipo = 'success') {
     const destino = $('area').hidden ? $('avisoAcesso') : $('aviso');
     [$('aviso'), $('avisoAcesso')].forEach(aviso => { aviso.hidden = true; });
     destino.className = `alert alert-${tipo}`;
     destino.textContent = texto;
     destino.hidden = !texto;
+    clearTimeout(sumirAviso);
+    if (tipo === 'success') sumirAviso = setTimeout(() => { destino.hidden = true; }, 5000);
 }
 
 const caminhoLogo = movimento => (movimento === 'ECRI' ? 'assets/logo-ecri.png' : `assets/logo-${movimento.toLowerCase()}.webp`);
@@ -93,6 +97,7 @@ function mostrarConfiguracoes(dados) {
     const filtro = $('filtroEquipe').value;
     $('filtroEquipe').replaceChildren(new Option('Todas', ''), ...dados.equipes.map(item => new Option(item, item)));
     $('filtroEquipe').value = dados.equipes.includes(filtro) ? filtro : '';
+    $('novaEquipe').replaceChildren(new Option('Sem equipe', ''), ...dados.equipes.map(item => new Option(item, item)));
 }
 
 async function abrirArea() {
@@ -117,19 +122,12 @@ async function abrirArea() {
     const origens = [...new Set(pessoas.map(pessoa => pessoa.movimento_origem))].sort();
     $('filtroOrigem').replaceChildren(new Option('Todos', ''), ...origens.map(item => new Option(item, item)));
     alternarArea(true);
-    document.getElementById(perfil.aba).click();
+    const abas = [...document.querySelectorAll('.nav-item:not([hidden]) > [id^="aba"]')];
+    $('paginaInicial').replaceChildren(...abas.map(aba => new Option(aba.textContent, aba.id)));
+    const escolhida = perfilAtual === 'equipe_dirigente' && localStorage.getItem(CHAVE_PAGINA_INICIAL);
+    $('paginaInicial').value = abas.some(aba => aba.id === escolhida) ? escolhida : perfil.aba;
+    document.getElementById($('paginaInicial').value).click();
     mostrarPessoas();
-}
-
-async function carregarMeuPerfil() {
-    const dados = await chamar('/meu-perfil');
-    $('resumoPerfil').textContent = [
-        dados.nome_completo, `Origem: ${dados.movimento_origem}`,
-        `Situação: ${STATUS[dados.status || '']}`, `Equipe: ${dados.equipe || 'SEM EQUIPE'}`
-    ].join(' · ');
-    $('perfilFoto').replaceChildren(criarFoto(dados));
-    $('perfilTelefone').value = dados.telefone;
-    $('perfilParoquia').value = dados.paroquia || '';
 }
 
 const simplificar = texto => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -336,10 +334,20 @@ aoEnviar('formCadastro', async formulario => {
     });
     pessoas.push(pessoa);
     pessoas.sort((a, b) => a.nome_completo.localeCompare(b.nome_completo, 'pt-BR'));
+    const equipe = $('novaEquipe').value;
+    const espera = $('novaEspera').checked;
     formulario.reset();
     $('camposResponsavel').hidden = false;
     $('buscaUsuarios').value = pessoa.nome_completo;
-    mostrarPessoas();
+    const caminho = `/pessoas/${pessoa.tipo}/${pessoa.id}`;
+    try {
+        if (equipe) Object.assign(pessoa, await chamar(`${caminho}/participacao`, 'PUT', { status: 'pendente', equipe, perfil: 'equipista' }));
+        if (espera) Object.assign(pessoa, await chamar(`${caminho}/lista-espera`, 'PUT', { lista_espera: true }));
+    } catch (err) {
+        throw new Error(`${pessoa.nome_completo} foi cadastrado(a), mas faltou concluir a escala: ${err.message}`);
+    } finally {
+        mostrarPessoas();
+    }
     avisar(`${pessoa.nome_completo} cadastrado(a)`);
 });
 
@@ -352,10 +360,9 @@ aoEnviar('formContato', () => salvarPessoa('contato', {
     telefone: $('editorTelefone').value, paroquia: $('editorParoquia').value
 }, 'Contato salvo'), mostrarErroEdicao);
 
-aoEnviar('formPerfil', async () => {
-    await chamar('/meu-perfil', 'PUT', { telefone: $('perfilTelefone').value, paroquia: $('perfilParoquia').value });
-    await carregarMeuPerfil();
-    avisar('Dados salvos');
+aoEnviar('formPaginaInicial', async () => {
+    localStorage.setItem(CHAVE_PAGINA_INICIAL, $('paginaInicial').value);
+    avisar('Configurações salvas');
 });
 
 aoEnviar('formResponsavel', async () => {
@@ -369,10 +376,15 @@ aoEnviar('formResponsavel', async () => {
 }, mostrarErroEdicao);
 
 $('novoMenor').addEventListener('change', () => { $('camposResponsavel').hidden = !$('novoMenor').checked; });
+configurarPerfil();
 configurarReunioes();
 configurarAbasDirigente();
 
 configurarResumo();
+// Como no ECRI, clicar fora da janela fecha.
+document.querySelectorAll('dialog').forEach(janela => janela.addEventListener('mousedown', evento => {
+    if (evento.target === janela) janela.close();
+}));
 document.getElementById('sair').addEventListener('click', () => { encerrarSessao(); avisar(''); });
 $('movimento').addEventListener('change', mostrarLogoLogin);
 mostrarLogoLogin();
