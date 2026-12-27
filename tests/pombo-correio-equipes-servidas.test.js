@@ -7,7 +7,7 @@ const raiz = path.resolve(__dirname, '..');
 const ler = caminho => fs.readFileSync(path.join(raiz, caminho), 'latin1');
 
 test('Pombo Correio aparece nos formulários de experiência web', () => {
-  for (const arquivo of ['frontend/index.html', 'frontend/confirmacao.html', 'frontend/confirmacao-desistencia.html']) {
+  for (const arquivo of ['frontend/cadastro.html', 'frontend/confirmacao.html', 'frontend/confirmacao-desistencia.html']) {
     assert.match(ler(arquivo), /POMBO CORREIO \/ CORREIOS/);
     assert.match(ler(arquivo), /Pombo Correio \/ Correios/);
   }

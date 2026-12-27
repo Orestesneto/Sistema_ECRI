@@ -1,301 +1,281 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sistema ECRI - Login</title>
+    <title>Sistema ECRI</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="css/style.css">
+    <style>dialog:not([open]) { display: none; }
+        #editorFoto > * { width: 160px; height: 160px; flex-basis: 160px; cursor: default; }
+    </style>
 </head>
-<body class="bg-light">
-    <div class="container mt-5">
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark" id="barra" hidden>
+        <div class="container-fluid">
+            <span class="navbar-brand"><img src="assets/logo-ecc.webp" alt="" class="brand-logo" id="logoTopo"><span id="nomeEncontro"></span></span>
+            <button class="btn btn-outline-light" id="sair" type="button">Sair</button>
+        </div>
+    </nav>
+
+    <div class="container mt-5" id="acesso" hidden>
         <div class="row justify-content-center">
             <div class="col-md-6">
                 <div class="card shadow-lg">
                     <div class="card-body p-5">
-                        <img src="assets/logo-ecri.png" alt="ECRI" class="login-logo">
+                        <img src="assets/logo-ecri.png" alt="ECRI" class="login-logo" id="logoLogin">
                         <div class="ecri-stripe mb-4"></div>
-                        <h1 class="card-title text-center mb-4">Sistema ECRI</h1>
-                        <p class="text-center text-muted mb-4">Plataforma de Gestão de Equipes</p>
-
-                        <ul class="nav nav-tabs mb-4" role="tablist">
-                            <li class="nav-item">
-                                <a class="nav-link active" data-bs-toggle="tab" href="#login">Login</a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link" data-bs-toggle="tab" href="#registro">Registro</a>
-                            </li>
-                        </ul>
-
-                        <div class="tab-content">
-                            <!-- Aba de Login -->
-                            <div id="login" class="tab-pane fade show active">
-                                <form id="formLogin">
-                                    <div class="mb-3">
-                                        <label for="cpfLogin" class="form-label">CPF</label>
-                                        <input type="text" class="form-control" id="cpfLogin" inputmode="numeric" maxlength="11" autocomplete="username" required>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="dataNascimentoLogin" class="form-label">Data de Nascimento</label>
-                                        <input type="password" class="form-control" id="dataNascimentoLogin" inputmode="numeric" maxlength="8" placeholder="DDMMAAAA" required>
-                                    </div>
-                                    <button type="submit" class="btn btn-primary w-100">Entrar</button>
-                                </form>
-                            </div>
-
-                            <!-- Aba de Registro -->
-                            <div id="registro" class="tab-pane fade">
-                                <form id="formRegistro" novalidate>
-                                    <div class="mb-3">
-                                        <label for="movimento" class="form-label">Movimento de Origem</label>
-                                        <div>
-                                            <div class="form-check form-check-inline">
-                                                <input class="form-check-input" type="radio" name="movimento" id="movimentoEC" value="EC" required>
-                                                <label class="form-check-label" for="movimentoEC">EC</label>
-                                            </div>
-                                            <div class="form-check form-check-inline">
-                                                <input class="form-check-input" type="radio" name="movimento" id="movimentoEJC" value="EJC" required>
-                                                <label class="form-check-label" for="movimentoEJC">EJC</label>
-                                            </div>
-                                            <div class="form-check form-check-inline">
-                                                <input class="form-check-input" type="radio" name="movimento" id="movimentoEAC" value="EAC" required>
-                                                <label class="form-check-label" for="movimentoEAC">EAC</label>
-                                            </div>
-                                            <div class="form-check form-check-inline">
-                                                <input class="form-check-input" type="radio" name="movimento" id="movimentoECC" value="ECC" required>
-                                                <label class="form-check-label" for="movimentoECC">ECC</label>
-                                            </div>
-                                            <div class="form-check form-check-inline">
-                                                <input class="form-check-input" type="radio" name="movimento" id="movimentoJovensEjcCasados" value="JOVENS EJC CASADOS" required>
-                                                <label class="form-check-label" for="movimentoJovensEjcCasados">Jovens EJC casados</label>
-                                            </div>
-                                            <div class="form-check form-check-inline">
-                                                <input class="form-check-input" type="radio" name="movimento" id="movimentoECRI" value="ECRI" required>
-                                                <label class="form-check-label" for="movimentoECRI">ECRI</label>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="cpfRegistro" class="form-label">CPF</label>
-                                        <input type="text" class="form-control" id="cpfRegistro" inputmode="numeric" maxlength="11" required>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="dataNascimentoRegistro" class="form-label">Data de Nascimento</label>
-                                        <input type="password" class="form-control" id="dataNascimentoRegistro" inputmode="numeric" maxlength="8" placeholder="DDMMAAAA" required>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="anoEncontroRegistro" class="form-label">Qual o ano que você fez o encontro?</label>
-                                        <input type="text" class="form-control" id="anoEncontroRegistro" inputmode="numeric" maxlength="4" required>
-                                    </div>
-                                    <input type="hidden" id="nomeCompleto">
-                                    <div id="dadosIndividualRegistro" style="display:none;">
-                                        <div class="mb-3">
-                                            <label for="nomeCompletoIndividual" class="form-label">Nome Completo</label>
-                                            <input type="text" class="form-control" id="nomeCompletoIndividual">
-                                        </div>
-                                    </div>
-                                    <div id="dadosCasalRegistro" style="display:none;">
-                                        <div class="mb-3">
-                                            <label for="nomeMarido" class="form-label">Como o marido gosta de ser chamado</label>
-                                            <input type="text" class="form-control" id="nomeMarido">
-                                        </div>
-                                        <div class="mb-3">
-                                            <label for="nomeEsposa" class="form-label">Como a esposa gosta de ser chamada</label>
-                                            <input type="text" class="form-control" id="nomeEsposa">
-                                        </div>
-                                        <div class="mb-3">
-                                            <label for="telefoneEsposa" class="form-label">Contato WhatsApp Esposa</label>
-                                            <input type="tel" class="form-control" id="telefoneEsposa" inputmode="numeric" maxlength="11" placeholder="83999999999">
-                                        </div>
-                                        <div class="mb-3">
-                                            <label for="telefoneMarido" class="form-label">Contato WhatsApp Marido</label>
-                                            <input type="tel" class="form-control" id="telefoneMarido" inputmode="numeric" maxlength="11" placeholder="83999999999">
-                                        </div>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="nomeCracha" class="form-label">Nome para o Crachá</label>
-                                        <input type="text" class="form-control" id="nomeCracha" readonly required>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="fotoPerfilRegistro" class="form-label">Foto de Perfil</label>
-                                        <input type="file" class="form-control" id="fotoPerfilRegistro" accept=".jpg,.jpeg,.png,.heif,.heic,.webp,image/jpeg,image/png,image/heif,image/heic,image/webp" required>
-                                        <small class="text-muted">Formatos: JPG, PNG, HEIF ou WEBP (max 3MB)</small>
-                                    </div>
-                                    <div id="previewFotoRegistro" class="mb-3">
-                                        <img id="fotoPreviewRegistro" src="" alt="Preview" style="max-width:150px; display:none;">
-                                    </div>
-                                    <div class="mb-3" id="telefoneIndividualRegistro">
-                                        <label for="telefone" class="form-label">Telefone (WhatsApp)</label>
-                                        <input type="tel" class="form-control" id="telefone" inputmode="numeric" maxlength="11" placeholder="83999999999" required>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label d-block">A qual paróquia você pertence?</label>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="radio" name="paroquiaRegistro" id="paroquiaRegistroGuia" value="NOSSA SENHORA DA GUIA" required>
-                                            <label class="form-check-label" for="paroquiaRegistroGuia">Nossa Senhora da Guia</label>
-                                        </div>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="radio" name="paroquiaRegistro" id="paroquiaRegistroPedroPaulo" value="SAO PEDRO E SAO PAULO" required>
-                                            <label class="form-check-label" for="paroquiaRegistroPedroPaulo">São Pedro e São Paulo</label>
-                                        </div>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="radio" name="paroquiaRegistro" id="paroquiaRegistroOutras" value="OUTRAS" required>
-                                            <label class="form-check-label" for="paroquiaRegistroOutras">Outras. Qual?</label>
-                                        </div>
-                                    </div>
-                                    <div class="mb-3" id="campoOutraParoquiaRegistro" style="display:none;">
-                                        <label for="outraParoquiaRegistro" class="form-label">Nome da paróquia</label>
-                                        <input type="text" class="form-control" id="outraParoquiaRegistro">
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label d-block">Você toca algum instrumento?</label>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="tocaInstrumento" id="tocaInstrumentoSim" value="sim" required>
-                                            <label class="form-check-label" for="tocaInstrumentoSim">Sim</label>
-                                        </div>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="tocaInstrumento" id="tocaInstrumentoNão" value="nao" required>
-                                            <label class="form-check-label" for="tocaInstrumentoNão">Não</label>
-                                        </div>
-                                    </div>
-                                    <div class="mb-3" id="campoInstrumentosRegistro" style="display:none;">
-                                        <label for="instrumentosRegistro" class="form-label">Qual instrumentos?</label>
-                                        <input type="text" class="form-control" id="instrumentosRegistro">
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label d-block">Você canta?</label>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="canta" id="cantaSim" value="sim" required>
-                                            <label class="form-check-label" for="cantaSim">Sim</label>
-                                        </div>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="canta" id="cantaNão" value="nao" required>
-                                            <label class="form-check-label" for="cantaNão">Não</label>
-                                        </div>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label d-block">Quais dessas equipes você já serviu?</label>
-                                        <div class="row g-2">
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaApresentadores" value="APRESENTADORES"><label class="form-check-label" for="equipeServidaApresentadores">Apresentadores</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaCirculos" value="CIRCULOS/ ARCOS / GRUPOS"><label class="form-check-label" for="equipeServidaCirculos">Circulos/ Arcos / Grupos</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaEcrishop" value="ECRISHOP/ MINI BOX / BODEGA"><label class="form-check-label" for="equipeServidaEcrishop">ECRISHOP/ Mini box / bodega</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaBandinha" value="BANDINHA"><label class="form-check-label" for="equipeServidaBandinha">Bandinha</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaBoaAcao" value="BOA ACAO / BOA VONTADE / BEM ESTAR"><label class="form-check-label" for="equipeServidaBoaAcao">Boa Ação / Boa Vontade / Bem estar</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaLiturgia" value="LIRTUGIA"><label class="form-check-label" for="equipeServidaLiturgia">Liturgia</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaSecretaria" value="SECRETARIA / PAPELARIA / ESCRITA"><label class="form-check-label" for="equipeServidaSecretaria">Secretaria / papelaria / Escrita</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaTeatro" value="TRANSITO E SOCIODRAMA / TEATRO/ TEATRINHO"><label class="form-check-label" for="equipeServidaTeatro">Transito e Sociodrama / Teatro/ Teatrinho</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaAlegria" value="ANJOS DA ALEGRIA"><label class="form-check-label" for="equipeServidaAlegria">Anjos da Alegria</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaGuarda" value="ANJOS DA GUARDA"><label class="form-check-label" for="equipeServidaGuarda">Anjos da Guarda</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaOrdem" value="ORDEM / VASSOURINHA"><label class="form-check-label" for="equipeServidaOrdem">Ordem / vassourinha</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaLanchinho" value="LANCHINHO/ PAPA LANCHE"><label class="form-check-label" for="equipeServidaLanchinho">Lanchinho/ Papa Lanche</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaCozinha" value="COZINHA / RANGUINHO"><label class="form-check-label" for="equipeServidaCozinha">Cozinha / Ranguinho</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaSom" value="SOM E ILUMINACAO"><label class="form-check-label" for="equipeServidaSom">Som e Iluminação</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaCompras" value="COMPRAS"><label class="form-check-label" for="equipeServidaCompras">Compras</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaRecepcao" value="RECPCAO AOS PALESTRANTES"><label class="form-check-label" for="equipeServidaRecepcao">Recepção aos palestrantes</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaVisitacao" value="VISITACAO E EXTERNA/ COMUNICACAO E INFORMACAO"><label class="form-check-label" for="equipeServidaVisitacao">Visitação e Externa/ Comunicação e Informação</label></div></div>
-                                            <div class="col-sm-6"><div class="form-check"><input class="form-check-input" type="checkbox" name="equipesServidas" id="equipeServidaPomboCorreio" value="POMBO CORREIO / CORREIOS"><label class="form-check-label" for="equipeServidaPomboCorreio">Pombo Correio / Correios</label></div></div>
-                                        </div>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label d-block">Possui restrição médica?</label>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="temRestricaoMedicaRegistro" id="temRestricaoMedicaRegistroSim" value="sim" required>
-                                            <label class="form-check-label" for="temRestricaoMedicaRegistroSim">Sim</label>
-                                        </div>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="temRestricaoMedicaRegistro" id="temRestricaoMedicaRegistroNao" value="nao" required>
-                                            <label class="form-check-label" for="temRestricaoMedicaRegistroNao">Não</label>
-                                        </div>
-                                    </div>
-                                    <div class="mb-3" id="campoRestricaoMedicaRegistro" style="display:none;">
-                                        <label for="restricaoMedicaRegistro" class="form-label">Qual restrição médica?</label>
-                                        <input type="text" class="form-control" id="restricaoMedicaRegistro">
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label d-block">Possui restrição alimentar?</label>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="temRestricaoAlimentarRegistro" id="temRestricaoAlimentarRegistroSim" value="sim" required>
-                                            <label class="form-check-label" for="temRestricaoAlimentarRegistroSim">Sim</label>
-                                        </div>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="temRestricaoAlimentarRegistro" id="temRestricaoAlimentarRegistroNao" value="nao" required>
-                                            <label class="form-check-label" for="temRestricaoAlimentarRegistroNao">Não</label>
-                                        </div>
-                                    </div>
-                                    <div class="mb-3" id="campoRestricaoAlimentarRegistro" style="display:none;">
-                                        <label for="restricaoAlimentarRegistro" class="form-label">Qual restrição alimentar?</label>
-                                        <input type="text" class="form-control" id="restricaoAlimentarRegistro">
-                                    </div>
-                                    <div class="mb-3">
-                                        <label class="form-label d-block">Possui restrição à medicação?</label>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="temRestricaoMedicacaoRegistro" id="temRestricaoMedicacaoRegistroSim" value="sim" required>
-                                            <label class="form-check-label" for="temRestricaoMedicacaoRegistroSim">Sim</label>
-                                        </div>
-                                        <div class="form-check form-check-inline">
-                                            <input class="form-check-input" type="radio" name="temRestricaoMedicacaoRegistro" id="temRestricaoMedicacaoRegistroNao" value="nao" required>
-                                            <label class="form-check-label" for="temRestricaoMedicacaoRegistroNao">Não</label>
-                                        </div>
-                                    </div>
-                                    <div class="mb-3" id="campoRestricaoMedicacaoRegistro" style="display:none;">
-                                        <label for="restricaoMedicacaoRegistro" class="form-label">Qual restrição à medicação?</label>
-                                        <input type="text" class="form-control" id="restricaoMedicacaoRegistro">
-                                    </div>
-                                    <div class="alert alert-info" role="alert">
-                                        O preenchimento deste formulário não garante a sua participação no encontro. Porém, é uma maneira de você ser lembrado durante o processo de montagem do encontro. Ao clicar em Criar Conta, você declara que está ciente dos termos.
-                                    </div>
-                                    <fieldset class="mb-3" id="dadosResponsavelRegistro" style="display:none;">
-                                        <legend class="h6">Responsável (obrigatório para menores de 18 anos)</legend>
-                                        <label for="nomeResponsavelRegistro" class="form-label">Nome completo do responsável</label>
-                                        <input type="text" class="form-control mb-2" id="nomeResponsavelRegistro" maxlength="150">
-                                        <label for="telefoneResponsavelRegistro" class="form-label">WhatsApp do responsável</label>
-                                        <input type="text" class="form-control mb-2" id="telefoneResponsavelRegistro" inputmode="numeric" maxlength="15">
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="checkbox" id="autorizacaoResponsavelRegistro">
-                                            <label class="form-check-label" for="autorizacaoResponsavelRegistro">Sou o responsável e autorizo o uso destes dados pelo EAC e pelo ECRI para organizar os encontros.</label>
-                                        </div>
-                                    </fieldset>
-                                    <button type="submit" class="btn btn-success w-100">Criar Conta</button>
-                                </form>
-                            </div>
-                        </div>
-
-                        <div id="alertaLogin" class="alert alert-danger mt-3" role="alert" style="display:none;"></div>
+                        <h1 class="card-title text-center mb-4">Área dos Movimentos</h1>
+                        <p class="text-center text-muted mb-4">Dirigentes, coordenadores e equipistas</p>
+                        <div class="alert" id="avisoAcesso" role="status" hidden></div>
+                        <form id="formEntrar">
+                            <label class="form-label" for="movimento">Movimento</label>
+                            <select class="form-select mb-3" id="movimento" required>
+                                <option value="ECRI">ECRI</option>
+                                <option value="ECC">ECC</option>
+                                <option value="EC">EC</option>
+                                <option value="EJC">EJC</option>
+                                <option value="EAC">EAC</option>
+                            </select>
+                            <label class="form-label" for="cpf">CPF</label>
+                            <input class="form-control mb-3" id="cpf" inputmode="numeric" autocomplete="username" required>
+                            <label class="form-label" for="dataNascimento">Data de nascimento</label>
+                            <input class="form-control mb-3" id="dataNascimento" type="password" inputmode="numeric" maxlength="10" placeholder="DDMMAAAA" autocomplete="off" required>
+                            <button class="btn btn-primary w-100" type="submit">Entrar</button>
+                        </form>
+                        <p class="text-center mt-3 mb-0" id="conviteCadastro" hidden>Ainda não tem cadastro? <a href="cadastro.html">Criar cadastro</a></p>
                     </div>
                 </div>
-                <footer class="app-footer">
-                    <div>Desenvolvido por Orestes Neto</div>
-                    <a href="https://wa.me/5583996552101" target="_blank" rel="noopener">Contato WhatsApp (83) 99655-2101</a>
-                </footer>
             </div>
         </div>
     </div>
 
-    <div class="modal fade" id="modalErroRegistro" tabindex="-1" aria-labelledby="modalErroRegistroTitulo" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="modalErroRegistroTitulo">Verifique o cadastro</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+    <div class="container-fluid mt-4" id="area" hidden>
+        <h2 id="tituloPainel"></h2>
+        <p class="text-muted mb-0" id="nomeDirigente"></p>
+        <hr>
+        <div class="alert" id="aviso" role="status" hidden></div>
+
+        <ul class="nav nav-tabs mb-4" role="tablist">
+            <li class="nav-item"><a class="nav-link" id="abaPerfil" data-bs-toggle="tab" href="#painelPerfil">Meu Perfil</a></li>
+            <li class="nav-item" data-perfis="equipe_dirigente coordenador"><a class="nav-link active" id="abaPessoas" data-bs-toggle="tab" href="#painelPessoas">Carógrafo</a></li>
+            <li class="nav-item" data-perfis="equipe_dirigente"><a class="nav-link" id="abaCadastro" data-bs-toggle="tab" href="#painelCadastro">Cadastrar Pessoa</a></li>
+            <li class="nav-item"><a class="nav-link" id="abaReunioes" data-bs-toggle="tab" href="#painelReunioes">Reuniões</a></li>
+            <li class="nav-item" data-perfis="equipe_dirigente"><a class="nav-link" id="abaConfiguracoes" data-bs-toggle="tab" href="#painelConfiguracoes">Configurações</a></li>
+        </ul>
+
+        <div class="tab-content">
+            <div id="painelPerfil" class="tab-pane">
+                <h3>Meus Dados</h3>
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    <div id="perfilFoto"></div>
+                    <p class="mb-0" id="resumoPerfil"></p>
                 </div>
-                <div class="modal-body">
-                    <p id="modalErroRegistroMensagem" class="mb-2"></p>
-                    <ul id="modalErroRegistroLista" class="mb-0"></ul>
+                <form id="formPerfil" class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label" for="perfilTelefone">Telefone</label>
+                        <input class="form-control" id="perfilTelefone" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="perfilParoquia">Paróquia</label>
+                        <input class="form-control" id="perfilParoquia" list="paroquias" required>
+                    </div>
+                    <div class="col-12"><button class="btn btn-success" type="submit">Salvar meus dados</button></div>
+                </form>
+            </div>
+
+            <div id="painelPessoas" class="tab-pane active">
+                <h3>Carógrafo</h3>
+                <div class="carografo-filtros">
+                    <div>
+                        <label class="form-label" for="busca">Nome ou telefone</label>
+                        <input type="search" class="form-control" id="busca" placeholder="Pesquisar por nome ou telefone">
+                    </div>
+                    <div>
+                        <label class="form-label" for="filtroOrigem">Movimento de origem</label>
+                        <select class="form-select" id="filtroOrigem"></select>
+                    </div>
+                    <div>
+                        <label class="form-label" for="filtroStatus">Status</label>
+                        <select class="form-select" id="filtroStatus"></select>
+                    </div>
+                    <div class="carografo-total"><span id="total" aria-live="polite"></span></div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Entendi</button>
-                </div>
+                <div id="pessoas" class="carografo-grid mt-3"></div>
+            </div>
+
+            <div id="painelCadastro" class="tab-pane">
+                <h3>Cadastrar Pessoa</h3>
+                <form class="row g-3" id="formCadastro">
+                    <p class="text-muted mb-0" id="ajudaCadastro"></p>
+                    <div class="col-md-8">
+                        <label class="form-label" for="novoNome" id="rotuloNovoNome">Nome completo</label>
+                        <input class="form-control" id="novoNome" maxlength="150" autocomplete="off" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="novoTelefone">Telefone com DDD</label>
+                        <input class="form-control" id="novoTelefone" inputmode="tel" autocomplete="off" required>
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label" for="novaParoquia">Paróquia</label>
+                        <input class="form-control" id="novaParoquia" list="paroquias" required>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label" for="novoAno">Ano do encontro</label>
+                        <input class="form-control" id="novoAno" inputmode="numeric" maxlength="4" required>
+                    </div>
+                    <fieldset class="col-12" id="camposEac" hidden>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="novoMenor" checked>
+                            <label class="form-check-label" for="novoMenor">É menor de 18 anos</label>
+                        </div>
+                        <div id="camposResponsavel">
+                            <label class="form-label" for="novoResponsavel">Nome completo do responsável</label>
+                            <input class="form-control mb-2" id="novoResponsavel" maxlength="150" autocomplete="off">
+                            <label class="form-label" for="novoTelefoneResponsavel">Telefone do responsável</label>
+                            <input class="form-control mb-2" id="novoTelefoneResponsavel" inputmode="tel" autocomplete="off">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="novaAutorizacao">
+                                <label class="form-check-label" for="novaAutorizacao">O responsável autorizou o uso dos dados pelo EAC e pelo ECRI</label>
+                            </div>
+                        </div>
+                    </fieldset>
+                    <div class="col-12"><button class="btn btn-success" type="submit">Cadastrar</button></div>
+                </form>
+            </div>
+
+            <div id="painelReunioes" class="tab-pane">
+                <h3>Reuniões</h3>
+                <button class="btn btn-success mb-3" data-perfis="equipe_dirigente coordenador" id="novaReuniao" type="button">Nova Reunião</button>
+                <div id="reunioes"></div>
+            </div>
+
+            <div id="painelConfiguracoes" class="tab-pane">
+                <h3>Configurações</h3>
+                <form class="row g-3" id="formConfiguracoes">
+                    <div class="col-md-6">
+                        <label class="form-label" for="configNome">Nome do encontro</label>
+                        <input class="form-control" id="configNome" maxlength="100" required>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label" for="configTaxa">Taxa (R$)</label>
+                        <input class="form-control" id="configTaxa" inputmode="decimal" required>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label" for="configBlusa">Blusa (R$)</label>
+                        <input class="form-control" id="configBlusa" inputmode="decimal" required>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="configEquipes">Equipes (uma por linha)</label>
+                        <textarea class="form-control" id="configEquipes" rows="6" required></textarea>
+                    </div>
+                    <div class="col-12"><button class="btn btn-success" type="submit">Salvar configurações</button></div>
+                </form>
             </div>
         </div>
     </div>
+
+    <datalist id="paroquias">
+        <option value="NOSSA SENHORA DA GUIA"></option>
+        <option value="SAO PEDRO E SAO PAULO"></option>
+    </datalist>
+
+    <dialog id="editor" class="modal-content p-0" style="width: min(520px, 94vw);" aria-labelledby="editorNome">
+        <div class="modal-header">
+            <h5 class="modal-title" id="editorNome"></h5>
+        </div>
+        <div class="modal-body">
+        <div class="d-flex justify-content-center mb-3" id="editorFoto"></div>
+        <form id="formParticipacao" class="mb-4">
+            <label class="form-label" for="editorStatus">Situação</label>
+            <select class="form-select mb-2" id="editorStatus"></select>
+            <div data-perfis="equipe_dirigente">
+                <label class="form-label" for="editorPerfil">Perfil</label>
+                <select class="form-select mb-2" id="editorPerfil"></select>
+                <label class="form-label" for="editorEquipe">Equipe</label>
+                <select class="form-select mb-3" id="editorEquipe"></select>
+            </div>
+            <button class="btn btn-primary" type="submit">Salvar participação</button>
+        </form>
+        <form id="formContato" class="mb-4" data-perfis="equipe_dirigente">
+            <label class="form-label" for="editorTelefone">Telefone</label>
+            <input class="form-control mb-2" id="editorTelefone" required>
+            <label class="form-label" for="editorParoquia">Paróquia</label>
+            <input class="form-control mb-2" id="editorParoquia" list="paroquias" required>
+            <p class="text-muted small">O contato é compartilhado: a mudança vale para todos os movimentos.</p>
+            <button class="btn btn-outline-primary" type="submit">Salvar contato</button>
+        </form>
+        <form id="formResponsavel" class="mb-4" hidden>
+            <h3 class="h6">Responsável</h3>
+            <label class="form-label" for="editorResponsavel">Nome completo</label>
+            <input class="form-control mb-2" id="editorResponsavel" maxlength="150" required>
+            <label class="form-label" for="editorTelefoneResponsavel">Telefone</label>
+            <input class="form-control mb-2" id="editorTelefoneResponsavel" inputmode="tel" required>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="editorAutorizacao" required>
+                <label class="form-check-label" for="editorAutorizacao">O responsável autorizou o uso dos dados pelo EAC e pelo ECRI</label>
+            </div>
+            <button class="btn btn-outline-primary" type="submit">Salvar responsável</button>
+        </form>
+        <div id="restricoes" class="mb-3"></div>
+        <p class="text-danger" id="editorErro" role="alert"></p>
+        <div class="d-flex justify-content-between">
+            <button class="btn btn-outline-secondary" id="verRestricoes" type="button">Ver restrições</button>
+            <button class="btn btn-secondary" id="fecharEditor" type="button">Fechar</button>
+        </div>
+        </div>
+    </dialog>
+
+    <dialog id="editorReuniao" class="modal-content p-0" style="width: min(520px, 94vw);" aria-labelledby="tituloReuniao">
+        <div class="modal-header">
+            <h5 class="modal-title" id="tituloReuniao"></h5>
+        </div>
+        <div class="modal-body">
+        <form id="formReuniao">
+            <label class="form-label" for="reuniaoAssunto">Assunto</label>
+            <input class="form-control mb-2" id="reuniaoAssunto" maxlength="120" required>
+            <label class="form-label" for="reuniaoData">Data</label>
+            <input class="form-control mb-2" id="reuniaoData" type="date" required>
+            <label class="form-label" for="reuniaoHora">Horário</label>
+            <input class="form-control mb-2" id="reuniaoHora" type="time" required>
+            <label class="form-label" for="reuniaoLocal">Local</label>
+            <input class="form-control mb-2" id="reuniaoLocal" maxlength="150" required>
+            <div data-perfis="equipe_dirigente">
+                <label class="form-label" for="reuniaoEquipe">Quem participa</label>
+                <select class="form-select mb-3" id="reuniaoEquipe"></select>
+            </div>
+            <p class="text-danger" id="reuniaoErro" role="alert"></p>
+            <div class="d-flex justify-content-between">
+                <button class="btn btn-primary" type="submit">Salvar reunião</button>
+                <button class="btn btn-secondary" id="fecharReuniao" type="button">Fechar</button>
+            </div>
+        </form>
+        </div>
+    </dialog>
+
+    <dialog id="chamada" class="modal-content p-0" style="width: min(620px, 94vw);" aria-labelledby="tituloChamada">
+        <div class="modal-header">
+            <h5 class="modal-title" id="tituloChamada"></h5>
+        </div>
+        <div class="modal-body">
+        <form id="formChamada">
+            <ul class="list-group mb-3" id="listaChamada"></ul>
+            <p class="text-danger" id="chamadaErro" role="alert"></p>
+            <div class="d-flex justify-content-between">
+                <button class="btn btn-primary" id="salvarChamada" type="submit">Salvar chamada</button>
+                <button class="btn btn-secondary" id="fecharChamada" type="button">Fechar</button>
+            </div>
+        </form>
+        </div>
+    </dialog>
+
+    <footer class="app-footer">
+        <div>Desenvolvido por Orestes Neto</div>
+        <a href="https://wa.me/5583996552101" target="_blank" rel="noopener">Contato WhatsApp (83) 99655-2101</a>
+    </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
-    <script src="js/paroquia.js"></script>
-    <script src="js/telefone-contato.js?v=20260628-modal-fallback"></script>
-    <script src="js/foto-perfil.js?v=20260813-40960-bytes-supabase"></script>
-    <script src="js/restricoes-sim-nao.js?v=20260626"></script>
-    <script src="js/auth.js?v=20261227-responsavel"></script>
-    <script src="js/tabelas-responsivas.js?v=20260702-cards-mobile"></script>
+    <script src="js/movimento-reunioes.js"></script>
+    <script src="js/movimento.js?v=20261227-inicio"></script>
 </body>
 </html>

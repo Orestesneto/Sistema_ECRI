@@ -14,56 +14,12 @@ async function carregarDisponibilidadeRegistro() {
         const configuracoes = await response.json();
         if (!configuracoes.parar_novos_cadastros) return;
 
-        document.querySelector('a[href="#registro"]')?.closest('.nav-item')?.classList.add('d-none');
-        document.getElementById('registro')?.classList.add('d-none');
+        document.getElementById('registro').classList.add('d-none');
+        document.getElementById('cadastroEncerrado').hidden = false;
     } catch (err) {
         console.error('Erro ao verificar disponibilidade de novos cadastros', err);
     }
 }
-
-// Login
-document.getElementById('formLogin')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    
-    const cpf = somenteNumeros(document.getElementById('cpfLogin').value);
-    const data_nascimento = somenteNumeros(document.getElementById('dataNascimentoLogin').value);
-
-    if (!cpfValido(cpf, true)) {
-        mostrarAlerta('alertaLogin', 'Informe um CPF válido', 'warning');
-        return;
-    }
-
-    if (data_nascimento.length !== 8) {
-        mostrarAlerta('alertaLogin', 'Informe a data de nascimento com 8 números', 'warning');
-        return;
-    }
-    
-    try {
-        const response = await fetch(`${API_URL}/auth/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cpf, data_nascimento })
-        });
-        
-        const data = await response.json();
-        
-        if (response.ok) {
-            localStorage.setItem('token', data.token);
-            localStorage.setItem('usuario', JSON.stringify(data.usuario));
-            localStorage.setItem(CHAVE_LOGIN_EM, String(Date.now()));
-            if (data.usuario?.perfil === 'equipe_dirigente') {
-                localStorage.setItem('dirigentesAbaAtual', 'eventos');
-            }
-
-            redirecionarPorPerfil(data.usuario);
-        } else {
-            mostrarAlerta('alertaLogin', data.erro, 'danger');
-        }
-    } catch (err) {
-        mostrarAlerta('alertaLogin', 'Erro ao conectar ao servidor', 'danger');
-        console.error(err);
-    }
-});
 
 // Registro
 document.getElementById('formRegistro')?.addEventListener('submit', async (e) => {
@@ -203,9 +159,9 @@ document.getElementById('formRegistro')?.addEventListener('submit', async (e) =>
             document.getElementById('fotoPreviewRegistro').src = '';
             document.getElementById('fotoPreviewRegistro').style.display = 'none';
             
-            // Voltar para aba de login
+            // Voltar para a página de entrada
             setTimeout(() => {
-                document.querySelector('[href="#login"]').click();
+                window.location.href = 'index.html';
             }, 1500);
         } else {
             mostrarModalErroRegistro(data.erro || 'Erro ao criar conta.', []);
@@ -226,8 +182,6 @@ document.getElementById('nomeCompletoIndividual')?.addEventListener('input', atu
 document.getElementById('nomeCracha')?.addEventListener('input', atualizarCampoMaiusculo);
 document.getElementById('nomeEsposa')?.addEventListener('input', atualizarNomesRegistro);
 document.getElementById('nomeMarido')?.addEventListener('input', atualizarNomesRegistro);
-document.getElementById('cpfLogin')?.addEventListener('input', limitarCampoNumerico);
-document.getElementById('dataNascimentoLogin')?.addEventListener('input', limitarCampoNumerico);
 document.getElementById('cpfRegistro')?.addEventListener('input', limitarCampoNumerico);
 document.getElementById('dataNascimentoRegistro')?.addEventListener('input', limitarCampoNumerico);
 document.getElementById('anoEncontroRegistro')?.addEventListener('input', limitarCampoNumerico);

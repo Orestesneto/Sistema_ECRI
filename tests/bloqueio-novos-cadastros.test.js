@@ -22,7 +22,9 @@ test('tela de credenciais oculta registro e servidor recusa cadastro bloqueado',
 
   assert.match(rota, /router\.get\('\/configuracoes-publicas'/);
   assert.match(rota, /novosCadastrosBloqueados[\s\S]*?status\(403\)/);
-  assert.match(script, /a\[href="#registro"\][\s\S]*?classList\.add\('d-none'\)/);
+  assert.match(script, /getElementById\('registro'\)\.classList\.add\('d-none'\)/);
+  assert.match(ler('frontend/cadastro.html'), /id="cadastroEncerrado"/);
+  assert.match(ler('frontend/js/movimento.js'), /conviteCadastro'\)\.hidden = Boolean\(encerrado\)/);
 });
 
 test('versão Android acompanha o bloqueio de novos cadastros', () => {

@@ -231,18 +231,35 @@ async function salvarPessoa(caminho, dados, mensagem) {
     avisar(mensagem);
 }
 
+// Quem já entrou no ECRI neste aparelho vai direto ao painel, sem digitar de novo.
+function painelEcriAberto() {
+    try {
+        const usuario = JSON.parse(localStorage.getItem('usuario') || 'null');
+        return localStorage.getItem('token') ? PAGINAS_ECRI[usuario?.perfil] : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+async function mostrarConviteCadastro() {
+    const response = await fetch(`${window.location.origin}/api/auth/configuracoes-publicas`);
+    const { parar_novos_cadastros: encerrado } = response.ok ? await response.json() : {};
+    $('conviteCadastro').hidden = Boolean(encerrado);
+}
+
 // O ECRI continua no painel original, com a mesma sessão do login dele.
 async function entrarNoEcri() {
     const response = await fetch(`${window.location.origin}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cpf: $('cpf').value, data_nascimento: $('dataNascimento').value })
+        body: JSON.stringify({ cpf: $('cpf').value.replace(/\D/g, ''), data_nascimento: $('dataNascimento').value.replace(/\D/g, '') })
     });
     const dados = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(dados.erro || 'Não foi possível entrar. Tente de novo');
     localStorage.setItem('token', dados.token);
     localStorage.setItem('usuario', JSON.stringify(dados.usuario));
     localStorage.setItem('loginEm', String(Date.now()));
+    if (dados.usuario.perfil === 'equipe_dirigente') localStorage.setItem('dirigentesAbaAtual', 'eventos');
     window.location.href = PAGINAS_ECRI[dados.usuario.perfil] || 'index.html';
 }
 
@@ -343,6 +360,9 @@ $('editorStatus').replaceChildren(...Object.entries(STATUS).filter(([valor]) => 
 
 if (sessionStorage.getItem(CHAVE_TOKEN)) {
     abrirArea().catch(err => { encerrarSessao(); avisar(err.message, 'danger'); });
+} else if (painelEcriAberto()) {
+    window.location.replace(painelEcriAberto());
 } else {
     $('acesso').hidden = false;
 }
+mostrarConviteCadastro().catch(() => { $('conviteCadastro').hidden = false; });
