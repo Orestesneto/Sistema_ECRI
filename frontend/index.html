@@ -244,6 +244,17 @@
                                     <div class="alert alert-info" role="alert">
                                         O preenchimento deste formulário não garante a sua participação no encontro. Porém, é uma maneira de você ser lembrado durante o processo de montagem do encontro. Ao clicar em Criar Conta, você declara que está ciente dos termos.
                                     </div>
+                                    <fieldset class="mb-3" id="dadosResponsavelRegistro" style="display:none;">
+                                        <legend class="h6">Responsável (obrigatório para menores de 18 anos)</legend>
+                                        <label for="nomeResponsavelRegistro" class="form-label">Nome completo do responsável</label>
+                                        <input type="text" class="form-control mb-2" id="nomeResponsavelRegistro" maxlength="150">
+                                        <label for="telefoneResponsavelRegistro" class="form-label">WhatsApp do responsável</label>
+                                        <input type="text" class="form-control mb-2" id="telefoneResponsavelRegistro" inputmode="numeric" maxlength="15">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="autorizacaoResponsavelRegistro">
+                                            <label class="form-check-label" for="autorizacaoResponsavelRegistro">Sou o responsável e autorizo o uso destes dados pelo EAC e pelo ECRI para organizar os encontros.</label>
+                                        </div>
+                                    </fieldset>
                                     <button type="submit" class="btn btn-success w-100">Criar Conta</button>
                                 </form>
                             </div>
@@ -284,7 +295,7 @@
     <script src="js/telefone-contato.js?v=20260628-modal-fallback"></script>
     <script src="js/foto-perfil.js?v=20260813-40960-bytes-supabase"></script>
     <script src="js/restricoes-sim-nao.js?v=20260626"></script>
-    <script src="js/auth.js?v=20260914-bloqueio-cadastros"></script>
+    <script src="js/auth.js?v=20261227-responsavel"></script>
     <script src="js/tabelas-responsivas.js?v=20260702-cards-mobile"></script>
 </body>
 </html>

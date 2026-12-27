@@ -4,13 +4,16 @@ const { normalizarMovimentoOrigem } = require('./movimentoOrigem');
 function duplicidadePermitidaPorMovimento(movimentoA, movimentoB) {
   const movimentoNormalizadoA = normalizarMovimentoOrigem(movimentoA);
   const movimentoNormalizadoB = normalizarMovimentoOrigem(movimentoB);
+  // No EAC é comum irmãos usarem o mesmo número, ou o do pai ou da mãe.
+  if (movimentoNormalizadoA === 'EAC' || movimentoNormalizadoB === 'EAC') return true;
+
   const outroMovimento = movimentoNormalizadoA === 'ECRI'
     ? movimentoNormalizadoB
     : movimentoNormalizadoB === 'ECRI'
       ? movimentoNormalizadoA
       : '';
 
-  return ['EC', 'EJC', 'ECC', 'EAC', 'ECRI'].includes(outroMovimento);
+  return ['EC', 'EJC', 'ECC', 'ECRI'].includes(outroMovimento);
 }
 
 function normalizarTelefoneCelular(valor) {

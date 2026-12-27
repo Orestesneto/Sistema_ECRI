@@ -137,14 +137,14 @@ test('área dos movimentos', async t => {
     const tokenEac = (await entrar('EAC')).corpo.token;
     const cadastrar = (quem, extra) => api('/movimentos/pessoas', {
       token: quem, metodo: 'POST',
-      dados: { nome_completo: 'adolescente  teste', telefone: '83944444444', paroquia: 'Guia', ano_encontro: '2025', movimento_origem: 'ECC', ...extra }
+      dados: { nome_completo: 'adolescente  teste', telefone: '83944444444', paroquia: 'Guia', ano_encontro: '2025', movimento_origem: 'ECC', menor: false, ...extra }
     });
     assert.equal((await cadastrar(tokenEac, { nome_completo: 'SO' })).status, 400);
     assert.equal((await cadastrar(tokenEac, { ano_encontro: '' })).status, 400);
     const { status, corpo } = await cadastrar(tokenEac);
     assert.equal(status, 201);
     assert.deepEqual([corpo.nome_completo, corpo.movimento_origem], ['ADOLESCENTE TESTE', 'EAC']);
-    assert.equal((await cadastrar(tokenEac)).status, 400, 'telefone repetido');
+    assert.equal((await cadastrar(tokenEac)).status, 400, 'mesma pessoa');
     assert.equal((await cadastrar(token, { telefone: '83933333333' })).status, 400, 'ECC exige casal');
 
     const ve = async quem => (await api('/movimentos/pessoas', { token: quem })).corpo.some(p => p.nome_completo === 'ADOLESCENTE TESTE');
@@ -162,6 +162,87 @@ test('área dos movimentos', async t => {
     assert.equal(movimentoOrigemValido('eac'), true);
     const taxas = await obterTaxasPorMovimento(database);
     assert.equal(taxas.EAC, taxas.EJC);
+  });
+
+  await t.test('EAC: responsável obrigatório para menor e telefone de família liberado', async () => {
+    const tokenEac = (await entrar('EAC')).corpo.token;
+    const responsavel = { nome: 'Mae Teste', telefone: '83977777777', autorizado: true };
+    const cadastrar = extra => api('/movimentos/pessoas', {
+      token: tokenEac, metodo: 'POST',
+      dados: { nome_completo: 'IRMAO UM', telefone: '83955555555', paroquia: 'Guia', ano_encontro: '2025', menor: true, responsavel, ...extra }
+    });
+    assert.equal((await cadastrar({ menor: undefined })).status, 400);
+    assert.equal((await cadastrar({ responsavel: undefined })).status, 400);
+    assert.equal((await cadastrar({ responsavel: { ...responsavel, autorizado: false } })).status, 400);
+    const primeiro = await cadastrar();
+    assert.equal(primeiro.status, 201, 'mesmo telefone de um casal do ECC');
+    assert.equal((await cadastrar()).status, 400, 'mesma pessoa duas vezes');
+    assert.equal((await cadastrar({ nome_completo: 'IRMAO DOIS' })).status, 201);
+
+    const url = `/movimentos/pessoas/externo/${primeiro.corpo.id}/responsavel`;
+    assert.equal((await api(url, { token: tokenEac })).corpo.nome, 'MAE TESTE');
+    assert.equal((await api(url, { token })).status, 404, 'ECC não vê o responsável');
+    assert.equal((await api(url, { token: tokenEac, metodo: 'PUT', dados: { ...responsavel, nome: 'Pai Teste' } })).status, 200);
+    assert.equal((await api(url, { token: tokenEac })).corpo.nome, 'PAI TESTE');
+  });
+
+  await t.test('excluir alguém do EAC não apaga quem tem o mesmo telefone', async () => {
+    const irmao = await criarUsuario('IRMAO A', 'EAC', '83966666666');
+    const outro = await criarUsuario('IRMAO B', 'EAC', '83966666666');
+    const mae = await criarUsuario('MAE', 'ECRI', '83966666666');
+    assert.equal((await api(`/dirigentes/usuarios/${irmao}`, { token: tokenEcri, metodo: 'DELETE' })).corpo.total_excluidos, 1);
+    assert.equal((await api(`/dirigentes/usuarios/${mae}`, { token: tokenEcri, metodo: 'DELETE' })).corpo.total_excluidos, 1);
+    assert.ok(await database.get('SELECT id FROM usuarios WHERE id = ?', [outro]));
+  });
+
+  await t.test('cadastro público do EAC exige responsável só para menores', async () => {
+    const { menorDeIdade } = require('../backend/utils/responsavel');
+    const hoje = new Date(2026, 5, 10);
+    assert.deepEqual(['10062008', '11062008', '31022000', ''].map(d => menorDeIdade(d, hoje)), [false, true, true, true]);
+    const registrar = extra => api('/auth/registro', { metodo: 'POST', dados: {
+      cpf: '11144477735', data_nascimento: '01012015', nome_completo: 'IRMAO TRES', nome_cracha: 'TRES', telefone: '83955555555',
+      paroquia: 'GUIA', movimento_origem: 'EAC', ano_encontro: '2025', foto_perfil: 'data:image/png;base64,iVBORw0KGgo=',
+      restricao_medica: 'nao', restricao_alimentar: 'nao', restricao_medicacao: 'nao', toca_instrumento: 'nao', canta: 'nao', ...extra
+    } });
+    assert.match((await registrar()).corpo.erro, /responsável/);
+    const antes = Number((await database.get("SELECT COUNT(*) AS n FROM pessoas_externas WHERE movimento_origem = 'EAC'")).n);
+    const criado = await registrar({ responsavel: { nome: 'Mae Teste', telefone: '83977777777', autorizado: true } });
+    assert.equal(criado.status, 201, criado.corpo.erro);
+    assert.equal((await database.get('SELECT nome FROM responsaveis WHERE usuario_id = ?', [criado.corpo.usuario_id])).nome, 'MAE TESTE');
+    const depois = Number((await database.get("SELECT COUNT(*) AS n FROM pessoas_externas WHERE movimento_origem = 'EAC'")).n);
+    assert.equal(depois, antes, 'não assume o cadastro de um irmão');
+  });
+
+  await t.test('reuniões e chamada ficam dentro do movimento', async () => {
+    const tokenEc = (await entrar('EC')).corpo.token;
+    const dados = { titulo: 'Preparação', data: '2027-02-10', hora: '19:30', local: 'Salão', equipe: 'Bandinha' };
+    const criar = extra => api('/movimentos/reunioes', { token, metodo: 'POST', dados: { ...dados, ...extra } });
+    for (const invalido of [{ data: '2027-02-31' }, { hora: '25:00' }, { titulo: '' }, { equipe: 'Inexistente' }]) {
+      assert.equal((await criar(invalido)).status, 400);
+    }
+    const { status, corpo: reuniao } = await criar();
+    assert.equal(status, 201);
+    const url = `/movimentos/reunioes/${reuniao.id}`;
+    assert.deepEqual((await api('/movimentos/reunioes', { token })).corpo, [{ ...dados, id: reuniao.id }]);
+    assert.deepEqual((await api('/movimentos/reunioes', { token: tokenEc })).corpo, []);
+    for (const [caminho, metodo] of [[url, 'PUT'], [url, 'DELETE'], [`${url}/presencas`, 'GET'], [`${url}/presencas`, 'PUT']]) {
+      assert.equal((await api(caminho, { token: tokenEc, metodo, dados: metodo === 'GET' ? undefined : dados })).status, 404);
+    }
+
+    const chamada = async () => (await api(`${url}/presencas`, { token })).corpo;
+    assert.deepEqual((await chamada()).map(p => [p.nome_completo, p.presenca]), [['CASAL', '']], 'só confirmados da equipe');
+    const marcar = (id, presenca) => api(`${url}/presencas`, { token, metodo: 'PUT', dados: { presencas: [{ tipo: 'usuario', id, presenca }] } });
+    assert.equal((await marcar(dirigente, 'presente')).status, 400, 'fora da lista');
+    assert.equal((await marcar(casal, 'talvez')).status, 400);
+    assert.equal((await marcar(casal, 'falta')).status, 200);
+    assert.equal((await marcar(casal, 'presente')).status, 200);
+    assert.equal((await chamada())[0].presenca, 'presente');
+    assert.equal((await marcar(casal, '')).status, 200);
+    assert.equal((await chamada())[0].presenca, '');
+    await marcar(casal, 'presente');
+    assert.equal((await api(url, { token, metodo: 'PUT', dados: { ...dados, titulo: 'Outra', equipe: '' } })).corpo.titulo, 'Outra');
+    assert.equal((await api(url, { token, metodo: 'DELETE' })).status, 200);
+    assert.equal(Number((await database.get('SELECT COUNT(*) AS n FROM movimento_presencas')).n), 0);
   });
 
   await t.test('ECRI não exclui quem é usado por outro movimento', async () => {

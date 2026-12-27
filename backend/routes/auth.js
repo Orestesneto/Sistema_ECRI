@@ -11,6 +11,7 @@ const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { processarFotoPerfil } = require('../utils/foto');
 const { obterConfiguracao } = require('../utils/configuracoes');
 const { transferirVinculosParaUsuario } = require('../utils/acessoMovimentos');
+const { menorDeIdade, validarResponsavel, salvarResponsavel } = require('../utils/responsavel');
 const { verificarToken } = require('../middleware/auth');
 
 const router = express.Router();
@@ -50,7 +51,8 @@ router.post('/registro', async (req, res) => {
       toca_instrumento,
       instrumentos,
       canta,
-      equipes_servidas
+      equipes_servidas,
+      responsavel
     } = req.body;
     const cpfNumeros = apenasNumeros(cpf);
     const dataNascimento = apenasNumeros(data_nascimento);
@@ -104,6 +106,13 @@ router.post('/registro', async (req, res) => {
       return res.status(400).json({ erro: 'Para ECC ou Jovens EJC casados, informe marido e esposa. O cracha deve ficar MARIDO E ESPOSA' });
     }
 
+    let dadosResponsavel = null;
+    if (movimentoOrigem === 'EAC' && menorDeIdade(dataNascimento)) {
+      const validacao = validarResponsavel(responsavel);
+      if (validacao.erro) return res.status(400).json({ erro: validacao.erro });
+      dadosResponsavel = validacao.responsavel;
+    }
+
     const externosMesmoMovimento = await database.all(`
       SELECT id, nome_completo, perfil, status, equipe, evento_id, lista_espera,
              pessoa_impedida_servir, pessoa_impedida_motivos, telefone
@@ -115,7 +124,7 @@ router.post('/registro', async (req, res) => {
       normalizarCampoTelefoneContato(item.telefone) === telefoneNormalizado
     ));
     const pessoaExterna = candidatosExternos.find(item => String(item.nome_completo || '').trim().toUpperCase() === nomeCompleto)
-      || (candidatosExternos.length === 1 ? candidatosExternos[0] : null);
+      || (candidatosExternos.length === 1 && movimentoOrigem !== 'EAC' ? candidatosExternos[0] : null);
 
     const telefoneUnico = await validarTelefoneUnico(database, telefoneNormalizado, movimentoOrigem, {
       ignorarPessoaExternaId: pessoaExterna?.id || null
@@ -176,6 +185,9 @@ router.post('/registro', async (req, res) => {
     if (pessoaExterna) {
       await transferirVinculosParaUsuario(database, pessoaExterna.id, resultado.lastID);
       await database.run('DELETE FROM pessoas_externas WHERE id = ?', [pessoaExterna.id]);
+    }
+    if (dadosResponsavel) {
+      await salvarResponsavel(database, 'usuario', resultado.lastID, dadosResponsavel, resultado.lastID);
     }
     await registrarHistorico(resultado.lastID, 'usuario_registrado', {
       nome_completo: nomeCompleto,

@@ -132,7 +132,9 @@ async function sincronizarBlusasComPagamentosOnline() {
 async function obterUsuariosRelacionadosParaExclusao(usuario) {
   const cpf = usuario?.cpf || '__cpf_inexistente__';
   const email = usuario?.email || '__email_inexistente__';
-  const telefone = usuario?.telefone || '__telefone_inexistente__';
+  // No EAC o telefone pode ser o de um irmão ou responsável, então não identifica a pessoa.
+  const telefoneCompartilhado = normalizarMovimentoOrigem(usuario?.movimento_origem) === 'EAC';
+  const telefone = (!telefoneCompartilhado && usuario?.telefone) || '__telefone_inexistente__';
 
   return database.all(
     `SELECT *
@@ -140,7 +142,7 @@ async function obterUsuariosRelacionadosParaExclusao(usuario) {
      WHERE id = ?
         OR (cpf IS NOT NULL AND cpf <> '' AND cpf = ?)
         OR (email IS NOT NULL AND email <> '' AND email = ?)
-        OR (telefone IS NOT NULL AND telefone <> '' AND telefone = ?)`,
+        OR (telefone IS NOT NULL AND telefone <> '' AND telefone = ? AND UPPER(TRIM(movimento_origem)) <> 'EAC')`,
     [usuario.id, cpf, email, telefone]
   );
 }

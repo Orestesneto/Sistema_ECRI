@@ -6,6 +6,7 @@ const $ = id => document.getElementById(id);
 let pessoas = [];
 let configuracoes = {};
 let atual = null;
+let movimentoAtual = '';
 
 async function chamar(caminho, metodo = 'GET', dados) {
     const token = sessionStorage.getItem(CHAVE_TOKEN);
@@ -30,7 +31,8 @@ function encerrarSessao() {
     sessionStorage.removeItem(CHAVE_TOKEN);
     pessoas = [];
     $('pessoas').replaceChildren();
-    if ($('editor').open) $('editor').close();
+    document.querySelectorAll('dialog[open]').forEach(janela => janela.close());
+    limparReunioes();
     $('area').hidden = true;
     $('acesso').hidden = false;
 }
@@ -62,10 +64,12 @@ function mostrarConfiguracoes(dados) {
 async function abrirArea() {
     const sessao = await chamar('/sessao');
     $('nomeDirigente').textContent = `${sessao.movimento} · ${sessao.nome}`;
+    movimentoAtual = sessao.movimento;
+    $('camposEac').hidden = movimentoAtual !== 'EAC';
     mostrarConfiguracoes(sessao.configuracoes);
     $('ajudaCadastro').textContent = `Para quem fez o ${sessao.movimento}. O cadastro também fica visível aos movimentos com acesso ao ${sessao.movimento}.`;
     $('rotuloNovoNome').textContent = sessao.movimento === 'ECC' ? 'Nome do casal (marido e esposa)' : 'Nome completo';
-    pessoas = await chamar('/pessoas');
+    [pessoas] = await Promise.all([chamar('/pessoas'), carregarReunioes()]);
     $('acesso').hidden = true;
     $('area').hidden = false;
     listar();
@@ -115,7 +119,22 @@ function editar(pessoa) {
     $('verRestricoes').hidden = pessoa.status !== 'confirmado';
     $('restricoes').replaceChildren();
     $('editorErro').textContent = '';
+    $('formResponsavel').hidden = true;
+    if (movimentoAtual === 'EAC' && pessoa.movimento_origem === 'EAC') mostrarResponsavel(pessoa);
     if (!$('editor').open) $('editor').showModal();
+}
+
+async function mostrarResponsavel(pessoa) {
+    try {
+        const dados = await chamar(`/pessoas/${pessoa.tipo}/${pessoa.id}/responsavel`);
+        if (atual !== pessoa) return;
+        $('editorResponsavel').value = dados.nome;
+        $('editorTelefoneResponsavel').value = dados.telefone;
+        $('editorAutorizacao').checked = Boolean(dados.autorizado_em);
+        $('formResponsavel').hidden = false;
+    } catch (err) {
+        mostrarErroEditor(err);
+    }
 }
 
 const mostrarErroEditor = err => { $('editorErro').textContent = err.message; };
@@ -151,11 +170,20 @@ aoEnviar('formConfiguracoes', async () => {
 aoEnviar('formCadastro', async formulario => {
     const pessoa = await chamar('/pessoas', 'POST', {
         nome_completo: $('novoNome').value, telefone: $('novoTelefone').value,
-        paroquia: $('novaParoquia').value, ano_encontro: $('novoAno').value
+        paroquia: $('novaParoquia').value, ano_encontro: $('novoAno').value,
+        ...(movimentoAtual === 'EAC' && {
+            menor: $('novoMenor').checked,
+            responsavel: {
+                nome: $('novoResponsavel').value,
+                telefone: $('novoTelefoneResponsavel').value,
+                autorizado: $('novaAutorizacao').checked
+            }
+        })
     });
     pessoas.push(pessoa);
     pessoas.sort((a, b) => a.nome_completo.localeCompare(b.nome_completo, 'pt-BR'));
     formulario.reset();
+    $('camposResponsavel').hidden = false;
     $('painelCadastro').open = false;
     listar();
     avisar(`${pessoa.nome_completo} cadastrado(a)`);
@@ -168,6 +196,19 @@ aoEnviar('formParticipacao', () => salvarPessoa('participacao', {
 aoEnviar('formContato', () => salvarPessoa('contato', {
     telefone: $('editorTelefone').value, paroquia: $('editorParoquia').value
 }, 'Contato salvo'), mostrarErroEditor);
+
+aoEnviar('formResponsavel', async () => {
+    await chamar(`${caminhoAtual()}/responsavel`, 'PUT', {
+        nome: $('editorResponsavel').value,
+        telefone: $('editorTelefoneResponsavel').value,
+        autorizado: $('editorAutorizacao').checked
+    });
+    $('editor').close();
+    avisar('Responsável salvo');
+}, mostrarErroEditor);
+
+$('novoMenor').addEventListener('change', () => { $('camposResponsavel').hidden = !$('novoMenor').checked; });
+configurarReunioes();
 
 document.getElementById('verRestricoes').addEventListener('click', async () => {
     try {

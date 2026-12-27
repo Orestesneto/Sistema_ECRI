@@ -64,6 +64,47 @@ async function criarTabelasMovimentos({ executar, obter, usingPostgres }) {
     )
   `);
 
+  // Responsável por menores de idade, com a data em que autorizou o uso dos dados.
+  await executar(`
+    CREATE TABLE IF NOT EXISTS responsaveis (
+      id ${id},
+      usuario_id INTEGER UNIQUE REFERENCES usuarios(id) ON DELETE CASCADE,
+      pessoa_externa_id INTEGER UNIQUE REFERENCES pessoas_externas(id) ON DELETE CASCADE,
+      nome TEXT NOT NULL,
+      telefone TEXT NOT NULL,
+      registrado_por INTEGER,
+      autorizado_em ${data} DEFAULT CURRENT_TIMESTAMP,
+      ${umaPessoa}
+    )
+  `);
+
+  // Equipe vazia significa reunião para todos os confirmados.
+  await executar(`
+    CREATE TABLE IF NOT EXISTS movimento_reunioes (
+      id ${id},
+      movimento TEXT NOT NULL,
+      titulo TEXT NOT NULL,
+      data TEXT NOT NULL,
+      hora TEXT NOT NULL,
+      local TEXT NOT NULL,
+      equipe TEXT NOT NULL DEFAULT '',
+      criada_por INTEGER,
+      data_criacao ${data} DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await executar(`
+    CREATE TABLE IF NOT EXISTS movimento_presencas (
+      id ${id},${pessoa}
+      reuniao_id INTEGER NOT NULL REFERENCES movimento_reunioes(id) ON DELETE CASCADE,
+      status TEXT NOT NULL,
+      registrada_por INTEGER,
+      ${umaPessoa},
+      UNIQUE(reuniao_id, usuario_id),
+      UNIQUE(reuniao_id, pessoa_externa_id)
+    )
+  `);
+
   await executar(`
     CREATE TABLE IF NOT EXISTS tentativas_login_movimento (
       id ${id},
@@ -111,7 +152,7 @@ function filtroPessoasVisiveis(movimento, tipo, alias) {
 
 // Quando alguém sem cadastro vira usuário, seus vínculos com os movimentos vão junto.
 async function transferirVinculosParaUsuario(database, pessoaExternaId, usuarioId) {
-  for (const tabela of ['pessoa_movimentos', 'movimento_participacoes']) {
+  for (const tabela of ['pessoa_movimentos', 'movimento_participacoes', 'movimento_presencas', 'responsaveis']) {
     await database.run(
       `UPDATE ${tabela} SET usuario_id = ?, pessoa_externa_id = NULL WHERE pessoa_externa_id = ?`,
       [usuarioId, pessoaExternaId]

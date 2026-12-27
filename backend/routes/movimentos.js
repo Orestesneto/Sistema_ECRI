@@ -10,6 +10,8 @@ const { normalizarMovimentoOrigem, movimentoOrigemCasal } = require('../utils/mo
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../utils/telefone');
 const { COLUNA_POR_TIPO, filtroPessoasVisiveis } = require('../utils/acessoMovimentos');
+const { validarResponsavel, salvarResponsavel } = require('../utils/responsavel');
+const criarRotasReunioes = require('./movimentosReunioes');
 const { assinarSessao, lerSessao, autenticar } = require('../utils/credenciaisMovimento');
 
 const router = express.Router();
@@ -17,9 +19,9 @@ const TABELA_POR_TIPO = { usuario: 'usuarios', externo: 'pessoas_externas' };
 const STATUS_VALIDOS = ['pendente', 'confirmado', 'negou', 'desistiu'];
 const EQUIPES_INICIAIS = EQUIPES.filter(equipe => equipe !== 'SEM EQUIPE');
 
-const rota = acao => async (req, res) => {
+const rota = acao => async (req, res, next) => {
   try {
-    await acao(req, res);
+    await acao(req, res, next);
   } catch (err) {
     console.error(err);
     if (!res.headersSent) res.status(500).json({ erro: 'Erro ao processar a solicitação' });
@@ -122,6 +124,7 @@ router.post('/login', rota(async (req, res) => {
 }));
 
 router.use(verificarDirigenteMovimento);
+router.use('/reunioes', criarRotasReunioes({ rota, obterConfiguracoesMovimento }));
 
 router.get('/sessao', rota(async (req, res) => {
   res.json({
@@ -168,6 +171,23 @@ router.post('/pessoas', rota(async (req, res) => {
   const erro = await erroTelefone(telefone, req.movimento);
   if (erro) return res.status(400).json({ erro });
 
+  let responsavel = null;
+  if (req.movimento === 'EAC') {
+    const repetida = await database.get(
+      `SELECT id FROM pessoas_externas WHERE movimento_origem = 'EAC' AND nome_completo = ? AND telefone = ?
+       UNION ALL
+       SELECT id FROM usuarios WHERE movimento_origem = 'EAC' AND nome_completo = ? AND telefone = ?`,
+      [nome, telefone, nome, telefone]
+    );
+    if (repetida) return res.status(400).json({ erro: 'Esta pessoa já está cadastrada' });
+    if (typeof req.body.menor !== 'boolean') return res.status(400).json({ erro: 'Informe se a pessoa é menor de idade' });
+    if (req.body.menor) {
+      const validacao = validarResponsavel(req.body.responsavel);
+      if (validacao.erro) return res.status(400).json({ erro: validacao.erro });
+      responsavel = validacao.responsavel;
+    }
+  }
+
   const pessoa = {
     nome_completo: nome, telefone, paroquia, movimento_origem: req.movimento,
     ano_encontro: normalizarAnoEncontro(req.body.ano_encontro)
@@ -179,6 +199,7 @@ router.post('/pessoas', rota(async (req, res) => {
        ) VALUES (?, ?, ?, ?, ?, ?, 'SEM EQUIPE', ?)`,
       [nome, nome, telefone, paroquia, req.movimento, pessoa.ano_encontro, req.dirigente.id]
     );
+    if (responsavel) await salvarResponsavel(database, 'externo', lastID, responsavel, req.dirigente.id);
     await registrarHistorico(req.dirigente.id, 'pessoa_cadastrada_por_movimento', {
       movimento: req.movimento, criado_por: req.dirigente.id, pessoa_id: lastID, nome_completo: nome
     }, { obrigatorio: true });
@@ -212,6 +233,33 @@ router.put('/pessoas/:tipo/:id/contato', carregarPessoa, rota(async (req, res) =
     }, { obrigatorio: true });
   });
   res.json({ telefone, paroquia });
+}));
+
+// O responsável só interessa ao EAC e só às pessoas que vieram dele.
+function exigirPessoaDoEac(req, res, next) {
+  if (req.movimento === 'EAC' && normalizarMovimentoOrigem(req.pessoa.movimento_origem) === 'EAC') return next();
+  res.status(404).json({ erro: 'Pessoa não encontrada' });
+}
+
+router.get('/pessoas/:tipo/:id/responsavel', carregarPessoa, exigirPessoaDoEac, rota(async (req, res) => {
+  const responsavel = await database.get(
+    `SELECT nome, telefone, autorizado_em FROM responsaveis WHERE ${COLUNA_POR_TIPO[req.params.tipo]} = ?`,
+    [req.pessoa.id]
+  );
+  res.json(responsavel || { nome: '', telefone: '', autorizado_em: null });
+}));
+
+router.put('/pessoas/:tipo/:id/responsavel', carregarPessoa, exigirPessoaDoEac, rota(async (req, res) => {
+  const { erro, responsavel } = validarResponsavel(req.body);
+  if (erro) return res.status(400).json({ erro });
+  await database.transaction(async () => {
+    await salvarResponsavel(database, req.params.tipo, req.pessoa.id, responsavel, req.dirigente.id);
+    await registrarHistorico(req.dirigente.id, 'responsavel_registrado', {
+      movimento: req.movimento, alterado_por: req.dirigente.id,
+      tipo_cadastro: req.params.tipo, pessoa_id: req.pessoa.id, ...responsavel
+    }, { obrigatorio: true });
+  });
+  res.json(responsavel);
 }));
 
 router.put('/pessoas/:tipo/:id/participacao', carregarPessoa, rota(async (req, res) => {

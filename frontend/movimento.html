@@ -83,8 +83,32 @@
                         <label class="form-label" for="novoAno">Ano do encontro</label>
                         <input class="form-control" id="novoAno" inputmode="numeric" maxlength="4" required>
                     </div>
+                    <fieldset class="col-12" id="camposEac" hidden>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="novoMenor" checked>
+                            <label class="form-check-label" for="novoMenor">É menor de 18 anos</label>
+                        </div>
+                        <div id="camposResponsavel">
+                            <label class="form-label" for="novoResponsavel">Nome completo do responsável</label>
+                            <input class="form-control mb-2" id="novoResponsavel" maxlength="150" autocomplete="off">
+                            <label class="form-label" for="novoTelefoneResponsavel">Telefone do responsável</label>
+                            <input class="form-control mb-2" id="novoTelefoneResponsavel" inputmode="tel" autocomplete="off">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="novaAutorizacao">
+                                <label class="form-check-label" for="novaAutorizacao">O responsável autorizou o uso dos dados pelo EAC e pelo ECRI</label>
+                            </div>
+                        </div>
+                    </fieldset>
                     <div class="col-12"><button class="btn btn-primary" type="submit">Cadastrar</button></div>
                 </form>
+            </details>
+
+            <details class="card mb-3" id="painelReunioes">
+                <summary class="card-header">Reuniões</summary>
+                <div class="card-body">
+                    <button class="btn btn-primary mb-3" id="novaReuniao" type="button">Nova reunião</button>
+                    <ul class="list-group" id="reunioes"></ul>
+                </div>
             </details>
 
             <div class="row g-2 mb-2">
@@ -119,6 +143,18 @@
             <p class="text-muted small">O contato é compartilhado: a mudança vale para todos os movimentos.</p>
             <button class="btn btn-outline-primary" type="submit">Salvar contato</button>
         </form>
+        <form id="formResponsavel" class="mb-4" hidden>
+            <h3 class="h6">Responsável</h3>
+            <label class="form-label" for="editorResponsavel">Nome completo</label>
+            <input class="form-control mb-2" id="editorResponsavel" maxlength="150" required>
+            <label class="form-label" for="editorTelefoneResponsavel">Telefone</label>
+            <input class="form-control mb-2" id="editorTelefoneResponsavel" inputmode="tel" required>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="editorAutorizacao" required>
+                <label class="form-check-label" for="editorAutorizacao">O responsável autorizou o uso dos dados pelo EAC e pelo ECRI</label>
+            </div>
+            <button class="btn btn-outline-primary" type="submit">Salvar responsável</button>
+        </form>
         <div id="restricoes" class="mb-3"></div>
         <p class="text-danger" id="editorErro" role="alert"></p>
         <div class="d-flex justify-content-between">
@@ -127,6 +163,40 @@
         </div>
     </dialog>
 
+    <dialog id="editorReuniao" class="border-0 rounded shadow p-4" style="width: min(520px, 94vw);" aria-labelledby="tituloReuniao">
+        <h2 class="h5" id="tituloReuniao"></h2>
+        <form id="formReuniao">
+            <label class="form-label" for="reuniaoAssunto">Assunto</label>
+            <input class="form-control mb-2" id="reuniaoAssunto" maxlength="120" required>
+            <label class="form-label" for="reuniaoData">Data</label>
+            <input class="form-control mb-2" id="reuniaoData" type="date" required>
+            <label class="form-label" for="reuniaoHora">Horário</label>
+            <input class="form-control mb-2" id="reuniaoHora" type="time" required>
+            <label class="form-label" for="reuniaoLocal">Local</label>
+            <input class="form-control mb-2" id="reuniaoLocal" maxlength="150" required>
+            <label class="form-label" for="reuniaoEquipe">Quem participa</label>
+            <select class="form-select mb-3" id="reuniaoEquipe"></select>
+            <p class="text-danger" id="reuniaoErro" role="alert"></p>
+            <div class="d-flex justify-content-between">
+                <button class="btn btn-primary" type="submit">Salvar reunião</button>
+                <button class="btn btn-secondary" id="fecharReuniao" type="button">Fechar</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="chamada" class="border-0 rounded shadow p-4" style="width: min(620px, 94vw);" aria-labelledby="tituloChamada">
+        <h2 class="h5" id="tituloChamada"></h2>
+        <form id="formChamada">
+            <ul class="list-group mb-3" id="listaChamada"></ul>
+            <p class="text-danger" id="chamadaErro" role="alert"></p>
+            <div class="d-flex justify-content-between">
+                <button class="btn btn-primary" id="salvarChamada" type="submit">Salvar chamada</button>
+                <button class="btn btn-secondary" id="fecharChamada" type="button">Fechar</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="js/movimento-reunioes.js"></script>
     <script src="js/movimento.js"></script>
 </body>
 </html>

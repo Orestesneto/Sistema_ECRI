@@ -127,6 +127,16 @@ document.getElementById('formRegistro')?.addEventListener('submit', async (e) =>
     if (!fotoPerfil) pendencias.push('Selecione uma foto de perfil.');
     if (fotoPerfil && !fotoDentroDoLimite(fotoPerfil)) pendencias.push(`A foto deve ser JPG, JPEG, PNG, HEIF ou WEBP e ter no máximo ${TAMANHO_MAXIMO_FOTO_MB}MB.`);
 
+    const responsavel = movimento_origem === 'EAC' ? {
+        nome: document.getElementById('nomeResponsavelRegistro').value.trim(),
+        telefone: somenteNumeros(document.getElementById('telefoneResponsavelRegistro').value),
+        autorizado: document.getElementById('autorizacaoResponsavelRegistro').checked
+    } : undefined;
+    if (responsavel && data_nascimento.length === 8 && menorDeIdadeRegistro(data_nascimento)
+        && (!responsavel.nome || !responsavel.telefone || !responsavel.autorizado)) {
+        pendencias.push('Para menores de 18 anos, informe nome e WhatsApp do responsável e marque a autorização.');
+    }
+
     if (pendencias.length) {
         const erroTelefone = pendencias.find((item) => item.includes('Faltou o DDD') || item.includes('Informe o telefone com DDD'));
         if (erroTelefone) {
@@ -157,6 +167,7 @@ document.getElementById('formRegistro')?.addEventListener('submit', async (e) =>
                 telefone,
                 paroquia,
                 movimento_origem,
+                responsavel,
                 ano_encontro,
                 foto_perfil,
                 restricao_medica: restricaoMedica.valor,
@@ -175,6 +186,7 @@ document.getElementById('formRegistro')?.addEventListener('submit', async (e) =>
             mostrarAlerta('alertaLogin', 'Conta criada com sucesso! Faça login.', 'success');
             document.getElementById('formRegistro').reset();
             document.getElementById('dadosCasalRegistro').style.display = 'none';
+            document.getElementById('dadosResponsavelRegistro').style.display = 'none';
             document.getElementById('dadosIndividualRegistro').style.display = 'none';
             document.getElementById('telefoneIndividualRegistro').style.display = 'block';
             document.getElementById('telefone').required = true;
@@ -248,6 +260,7 @@ function atualizarModoRegistro() {
     telefone.required = !isCasal;
     telefoneEsposa.required = isCasal;
     telefoneMarido.required = isCasal;
+    document.getElementById('dadosResponsavelRegistro').style.display = movimento === 'EAC' ? 'block' : 'none';
 
     if (isCasal) {
         document.getElementById('nomeCompletoIndividual').value = '';
@@ -284,6 +297,11 @@ function atualizarNomesRegistro() {
     document.getElementById('nomeCompletoIndividual').value = nomeCompleto;
     document.getElementById('nomeCompleto').value = nomeCompleto;
     document.getElementById('nomeCracha').value = nomeCracha;
+}
+
+function menorDeIdadeRegistro(ddmmaaaa) {
+    const maioridade = new Date(Number(ddmmaaaa.slice(4)) + 18, Number(ddmmaaaa.slice(2, 4)) - 1, Number(ddmmaaaa.slice(0, 2)));
+    return maioridade > new Date();
 }
 
 function movimentoOrigemCasal(movimento) {
