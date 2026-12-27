@@ -128,12 +128,10 @@ function lerJson(texto, padrao) {
 
 async function obterConfiguracoesMovimento(movimento) {
   const ler = (chave, padrao) => obterConfiguracao(database, `${movimento}:${chave}`, padrao);
-  return {
-    nome_encontro: await ler('nome_encontro', movimento),
-    valor_taxa: Number(await ler('valor_taxa', '0')),
-    valor_blusa: Number(await ler('valor_blusa', '0')),
-    equipes: JSON.parse(await ler('equipes', JSON.stringify(EQUIPES_INICIAIS)))
-  };
+  const [nome, taxa, blusa, equipes] = await Promise.all([
+    ler('nome_encontro', movimento), ler('valor_taxa', '0'), ler('valor_blusa', '0'), ler('equipes', JSON.stringify(EQUIPES_INICIAIS))
+  ]);
+  return { nome_encontro: nome, valor_taxa: Number(taxa), valor_blusa: Number(blusa), equipes: JSON.parse(equipes) };
 }
 
 function lerValor(valor) {

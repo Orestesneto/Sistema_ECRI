@@ -1,7 +1,9 @@
 const path = require('path');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 const { criarTabelasMovimentos } = require('../utils/acessoMovimentos');
+const { criarTabelasFinanceiroExternos } = require('../utils/financeiroExternos');
 const transacaoAtual = new AsyncLocalStorage();
 let sqlitePath;
 
@@ -810,11 +812,34 @@ async function seedDirigenteInicial() {
   );
 }
 
+// A versão muda sozinha quando o código que cria as tabelas muda.
+function versaoEsquema() {
+  const partes = [initPostgres, corrigirMovimentoOrigemCadastrosEc, criarTabelasMovimentos, criarTabelasFinanceiroExternos, seedDirigenteInicial];
+  return crypto.createHash('sha256').update(partes.map(String).join('\n')).digest('hex');
+}
+
+// Na Vercel cada instância nova passa por aqui: conferir todas as tabelas a cada partida custava vários segundos.
+async function prepararPostgres() {
+  const versao = versaoEsquema();
+  const salva = await obter("SELECT valor FROM configuracoes WHERE chave = 'versao_esquema'").catch(err => {
+    if (err.code === '42P01') return null; // Banco novo, ainda sem tabelas.
+    throw err;
+  });
+  if (salva?.valor === versao) return removerTaxasDuplicadasAtivas();
+
+  await initPostgres();
+  await criarTabelasFinanceiroExternos(executar, true);
+  await executar(
+    `INSERT INTO configuracoes (chave, valor) VALUES ('versao_esquema', ?)
+     ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor, data_atualizacao = CURRENT_TIMESTAMP`,
+    [versao]
+  );
+}
+
 const initDb = () => {
   if (!initPromise) {
     initializing = true;
-    initPromise = (usingPostgres ? initPostgres() : initSqlite())
-      .then(() => require('../utils/financeiroExternos').criarTabelasFinanceiroExternos(executar, usingPostgres))
+    initPromise = (usingPostgres ? prepararPostgres() : initSqlite().then(() => criarTabelasFinanceiroExternos(executar, false)))
       .finally(() => {
         initializing = false;
       });

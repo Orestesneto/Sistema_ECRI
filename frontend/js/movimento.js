@@ -75,12 +75,15 @@ function aoEnviar(id, acao, falhar = err => avisar(err.message, 'danger')) {
     $(id).addEventListener('submit', async evento => {
         evento.preventDefault();
         const botao = evento.target.querySelector('[type="submit"]');
+        const texto = botao.textContent;
         botao.disabled = true;
+        botao.textContent = 'Aguarde...';
         try {
             await acao(evento.target);
         } catch (err) {
             falhar(err);
         } finally {
+            botao.textContent = texto;
             botao.disabled = false;
         }
     });
