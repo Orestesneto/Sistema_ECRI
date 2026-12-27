@@ -20,7 +20,16 @@ async function pagamentosMercadoPagoBloqueados(database) {
   return (await obterConfiguracao(database, 'parar_pagamentos_mercado_pago', 'false')) === 'true';
 }
 
+// Movimentos cujo dirigente parou de receber novos cadastros.
+async function listarMovimentosEncerrados(database) {
+  const linhas = await database.all(
+    "SELECT chave FROM configuracoes WHERE valor = 'true' AND chave IN ('ECC:parar_novos_cadastros', 'EC:parar_novos_cadastros', 'EJC:parar_novos_cadastros', 'EAC:parar_novos_cadastros')"
+  );
+  return linhas.map(({ chave }) => chave.split(':')[0]);
+}
+
 module.exports = {
+  listarMovimentosEncerrados,
   obterConfiguracao,
   salvarConfiguracao,
   pedidosBlusaBloqueados,

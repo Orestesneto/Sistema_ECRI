@@ -21,6 +21,13 @@ const PERFIS = {
     coordenador: { nome: 'Coordenador', titulo: 'Dashboard do Coordenador', aba: 'abaPessoas' },
     equipista: { nome: 'Equipista', titulo: 'Dashboard do Equipista', aba: 'abaPerfil' }
 };
+const OPCOES_ENCONTRO = {
+    configPastas: 'reuniao_entrega_pastas', configRevelacao: 'reuniao_revelacao_equipes', configPararBlusas: 'parar_pedidos_blusa',
+    configPararCadastros: 'parar_novos_cadastros', configPararPagamentos: 'parar_pagamentos_mercado_pago'
+};
+const VALORES_ENCONTRO = { configBlusa: 'valor_blusa', configTaxaJovem: 'valor_taxa_jovem', configTaxaCasal: 'valor_taxa_casal' };
+// De quais movimentos vêm as pessoas que cada um enxerga.
+const JOVENS_POR_MOVIMENTO = { EC: 'EC', EJC: 'EJC', EAC: 'EC / EJC / EAC' };
 const PAGINAS_ECRI = { equipe_dirigente: 'dirigentes.html', coordenador: 'coordenador.html', equipista: 'equipista.html' };
 
 async function chamar(caminho, metodo = 'GET', dados) {
@@ -94,8 +101,11 @@ function mostrarConfiguracoes(dados) {
     $('nomeEncontro').textContent = `${dados.nome_encontro} - ${PERFIS[perfilAtual].nome}`;
     if (perfilAtual !== 'equipe_dirigente') return;
     $('configNome').value = dados.nome_encontro;
-    $('configTaxa').value = dados.valor_taxa.toFixed(2).replace('.', ',');
-    $('configBlusa').value = dados.valor_blusa.toFixed(2).replace('.', ',');
+    Object.entries(OPCOES_ENCONTRO).forEach(([id, chave]) => { $(id).checked = dados[chave]; });
+    Object.entries(VALORES_ENCONTRO).forEach(([id, chave]) => { $(id).value = dados[chave]; });
+    $('campoTaxaJovem').hidden = !JOVENS_POR_MOVIMENTO[movimentoAtual];
+    $('rotuloConfigTaxaJovem').textContent = `Taxa jovem (${JOVENS_POR_MOVIMENTO[movimentoAtual]})`;
+    $('rotuloConfigTaxaCasal').textContent = `Taxa casal (${movimentoAtual === 'EAC' ? 'ECC / Jovens Casados' : 'ECC'})`;
     $('configEquipes').value = dados.equipes.join('\n');
     const filtro = $('filtroEquipe').value;
     $('filtroEquipe').replaceChildren(new Option('Todas', ''), ...dados.equipes.map(item => new Option(item, item)));
@@ -114,6 +124,10 @@ async function abrirArea() {
     document.querySelectorAll('[data-perfis]').forEach(item => {
         item.hidden = !item.dataset.perfis.split(' ').includes(perfilAtual);
     });
+    // Como no ECRI: antes da entrega das pastas o coordenador só tem o Meu Perfil.
+    const liberado = sessao.pastas_entregues;
+    $('abaReunioes').parentElement.hidden = !liberado;
+    if (!liberado) $('abaPessoas').parentElement.hidden = true;
     $('logoTopo').src = caminhoLogo(movimentoAtual);
     $('camposEac').hidden = movimentoAtual !== 'EAC';
     $('movimento').value = movimentoAtual;
@@ -121,14 +135,14 @@ async function abrirArea() {
     mostrarConfiguracoes(sessao.configuracoes);
     $('ajudaCadastro').textContent = `Para quem fez o ${sessao.movimento}. O cadastro também fica visível aos movimentos com acesso ao ${sessao.movimento}.`;
     $('rotuloNovoNome').textContent = sessao.movimento === 'ECC' ? 'Nome do casal (marido e esposa)' : 'Nome completo';
-    [pessoas] = await Promise.all([perfilAtual === 'equipista' ? [] : chamar('/pessoas'), carregarReunioes(), carregarMeuPerfil(), carregarEventos()]);
+    [pessoas] = await Promise.all([perfilAtual === 'equipista' || !liberado ? [] : chamar('/pessoas'), liberado ? carregarReunioes() : limparReunioes(), carregarMeuPerfil(), carregarEventos()]);
     const origens = [...new Set(pessoas.map(pessoa => pessoa.movimento_origem))].sort();
     $('filtroOrigem').replaceChildren(new Option('Todos', ''), ...origens.map(item => new Option(item, item)));
     alternarArea(true);
     const abas = [...document.querySelectorAll('.nav-item:not([hidden]) > [id^="aba"]')];
     $('paginaInicial').replaceChildren(...abas.map(aba => new Option(aba.textContent, aba.id)));
     const escolhida = perfilAtual === 'equipe_dirigente' && localStorage.getItem(CHAVE_PAGINA_INICIAL);
-    $('paginaInicial').value = abas.some(aba => aba.id === escolhida) ? escolhida : perfil.aba;
+    $('paginaInicial').value = abas.some(aba => aba.id === escolhida) ? escolhida : (liberado ? perfil.aba : 'abaPerfil');
     document.getElementById($('paginaInicial').value).click();
     mostrarPessoas();
 }
@@ -315,8 +329,8 @@ aoEnviar('formEntrar', async formulario => {
 aoEnviar('formConfiguracoes', async () => {
     mostrarConfiguracoes(await chamar('/configuracoes', 'PUT', {
         nome_encontro: $('configNome').value,
-        valor_taxa: $('configTaxa').value,
-        valor_blusa: $('configBlusa').value,
+        ...Object.fromEntries(Object.entries(OPCOES_ENCONTRO).map(([id, chave]) => [chave, $(id).checked])),
+        ...Object.fromEntries(Object.entries(VALORES_ENCONTRO).map(([id, chave]) => [chave, $(id).value])),
         equipes: $('configEquipes').value.split('\n')
     }));
     mostrarPessoas();

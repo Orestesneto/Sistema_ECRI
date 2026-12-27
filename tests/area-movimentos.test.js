@@ -125,11 +125,18 @@ test('área dos movimentos', async t => {
   });
 
   await t.test('configurações ficam isoladas por movimento', async () => {
-    const dados = { nome_encontro: 'ECC 2027', valor_taxa: '80,50', valor_blusa: '40', equipes: ['Bandinha', 'Cozinha'] };
+    const dados = {
+      nome_encontro: 'ECC 2027', valor_blusa: '40', valor_taxa_jovem: '0', valor_taxa_casal: '80,50', equipes: ['Bandinha', 'Cozinha'],
+      reuniao_entrega_pastas: true, reuniao_revelacao_equipes: true, parar_pedidos_blusa: true, parar_novos_cadastros: false, parar_pagamentos_mercado_pago: false
+    };
+    await database.run("INSERT INTO configuracoes (chave, valor) VALUES ('ECC:valor_taxa', '50')");
+    const inicial = (await api('/movimentos/sessao', { token })).corpo.configuracoes;
+    assert.deepEqual([inicial.valor_taxa_jovem, inicial.valor_taxa_casal], [50, 50], 'aproveita a taxa única antiga');
+    assert.deepEqual([inicial.reuniao_entrega_pastas, inicial.reuniao_revelacao_equipes, inicial.parar_novos_cadastros], [true, true, false], 'nada muda até salvar');
     const salvar = extra => api('/movimentos/configuracoes', { token, metodo: 'PUT', dados: { ...dados, ...extra } });
     assert.equal((await salvar({ equipes: ['Cozinha'] })).status, 400, 'equipe em uso não pode sair');
-    assert.equal((await salvar({ valor_taxa: '' })).status, 400);
-    assert.deepEqual((await salvar()).corpo, { ...dados, valor_taxa: 80.5, valor_blusa: 40 });
+    assert.equal((await salvar({ valor_taxa_casal: '' })).status, 400);
+    assert.deepEqual((await salvar()).corpo, { ...dados, valor_blusa: 40, valor_taxa_jovem: 0, valor_taxa_casal: 80.5 });
 
     await liberar('EC');
     const tokenEc = (await entrar('EC')).corpo.token;
@@ -511,6 +518,48 @@ test('área dos movimentos', async t => {
     linha = await perfil();
     assert.deepEqual([linha.perfil, Number(linha.coordena)], ['equipe_dirigente', 1]);
     await escalar({ coordena: false, equipe: '' });
+  });
+
+  await t.test('opções do encontro liberam as telas e param cadastros só do próprio movimento', async () => {
+    const [cpfC, cpfE] = ['39053344705', '98765432100'];
+    await database.run('UPDATE usuarios SET cpf = NULL WHERE cpf IN (?, ?)', [cpfC, cpfE]);
+    const c = await criarUsuario('OPCAO COORD', 'ECC', '83920000001', { cpf: cpfC });
+    const e = await criarUsuario('OPCAO EQUIP', 'ECC', '83920000002', { cpf: cpfE });
+    for (const [id, perfil] of [[c, 'coordenador'], [e, 'equipista']]) {
+      await database.run("INSERT INTO movimento_participacoes (usuario_id, movimento, perfil, status, equipe) VALUES (?, 'ECC', ?, 'confirmado', 'Cozinha')", [id, perfil]);
+    }
+    const tC = (await entrar('ECC', NASCIMENTO, cpfC)).corpo.token;
+    const tE = (await entrar('ECC', NASCIMENTO, cpfE)).corpo.token;
+    const { configuracoes } = (await api('/movimentos/sessao', { token })).corpo;
+    const salvar = async extra => assert.equal((await api('/movimentos/configuracoes', { token, metodo: 'PUT', dados: { ...configuracoes, ...extra } })).status, 200);
+    const acessos = async () => Promise.all([[tC, '/pessoas'], [tC, '/reunioes'], [tC, '/meu-perfil'], [tE, '/reunioes'], [token, '/pessoas']]
+      .map(async ([quem, caminho]) => (await api(`/movimentos${caminho}`, { token: quem })).status));
+    const equipe = async () => { const { corpo } = await api('/movimentos/meu-perfil', { token: tE }); return [corpo.equipe, corpo.equipes_reveladas]; };
+    const reuniao = { titulo: 'Secreta', data: '2027-04-01', hora: '20:00', local: 'Salão', equipe: 'Cozinha' };
+    await api('/movimentos/reunioes', { token, metodo: 'POST', dados: reuniao });
+    const veReuniao = async () => (await api('/movimentos/reunioes', { token: tE })).corpo.some(item => item.titulo === 'Secreta');
+
+    assert.deepEqual(await acessos(), [200, 200, 200, 200, 200]);
+    assert.deepEqual([await equipe(), await veReuniao()], [['Cozinha', true], true]);
+    const foto = async () => {
+      await database.run("UPDATE usuarios SET foto_perfil = 'data:image/png;base64,iVBORw0KGgo=' WHERE id = ?", [e]);
+      return (await api('/movimentos/pessoas', { token: tC })).corpo.find(p => p.id === e).foto;
+    };
+    const linkFoto = await foto();
+    const abrirFoto = async () => (await fetch(new URL(linkFoto, base))).status;
+    assert.equal(await abrirFoto(), 200);
+
+    await salvar({ reuniao_entrega_pastas: false, reuniao_revelacao_equipes: false, parar_novos_cadastros: true });
+    assert.deepEqual(await acessos(), [403, 403, 200, 200, 200]);
+    assert.equal(await abrirFoto(), 404);
+    assert.equal((await api('/movimentos/sessao', { token: tC })).corpo.pastas_entregues, false);
+    assert.deepEqual([await equipe(), await veReuniao()], [['', false], false]);
+
+    assert.deepEqual((await api('/auth/configuracoes-publicas')).corpo.movimentos_encerrados, ['ECC']);
+    const registrar = async origem => api('/auth/registro', { metodo: 'POST', dados: { movimento_origem: origem } });
+    assert.match((await registrar('ecc')).corpo.erro, /ECC estão encerrados/);
+    assert.equal((await registrar('EC')).status, 400, 'os outros movimentos continuam abertos');
+    await salvar({});
   });
 
   await t.test('busca pessoas por nome, telefone ou CPF para definir o dirigente', async () => {

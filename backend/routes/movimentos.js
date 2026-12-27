@@ -31,6 +31,11 @@ const CAMPOS_EXPERIENCIA = {
   usuario: 'p.toca_instrumento, p.instrumentos, p.canta, p.equipes_servidas',
   externo: "'' AS toca_instrumento, '' AS instrumentos, '' AS canta, '' AS equipes_servidas"
 };
+// As mesmas opções do ECRI, por movimento. Enquanto ninguém salva, o acesso fica liberado.
+const OPCOES_ENCONTRO = {
+  reuniao_entrega_pastas: 'true', reuniao_revelacao_equipes: 'true',
+  parar_pedidos_blusa: 'false', parar_novos_cadastros: 'false', parar_pagamentos_mercado_pago: 'false'
+};
 const EQUIPES_INICIAIS = EQUIPES.filter(equipe => equipe !== 'SEM EQUIPE');
 
 const rota = acao => async (req, res, next) => {
@@ -129,10 +134,18 @@ function lerJson(texto, padrao) {
 
 async function obterConfiguracoesMovimento(movimento) {
   const ler = (chave, padrao) => obterConfiguracao(database, `${movimento}:${chave}`, padrao);
-  const [nome, taxa, blusa, equipes] = await Promise.all([
-    ler('nome_encontro', movimento), ler('valor_taxa', '0'), ler('valor_blusa', '0'), ler('equipes', JSON.stringify(EQUIPES_INICIAIS))
+  // Antes havia uma taxa só: ela vale como ponto de partida das duas.
+  const taxa = await ler('valor_taxa', '0');
+  const [nome, blusa, jovem, casal, equipes, ...opcoes] = await Promise.all([
+    ler('nome_encontro', movimento), ler('valor_blusa', '0'), ler('valor_taxa_jovem', taxa), ler('valor_taxa_casal', taxa),
+    ler('equipes', JSON.stringify(EQUIPES_INICIAIS)),
+    ...Object.entries(OPCOES_ENCONTRO).map(([chave, padrao]) => ler(chave, padrao))
   ]);
-  return { nome_encontro: nome, valor_taxa: Number(taxa), valor_blusa: Number(blusa), equipes: JSON.parse(equipes) };
+  return {
+    nome_encontro: nome, valor_blusa: Number(blusa), valor_taxa_jovem: Number(jovem), valor_taxa_casal: Number(casal),
+    equipes: JSON.parse(equipes),
+    ...Object.fromEntries(Object.keys(OPCOES_ENCONTRO).map((chave, i) => [chave, opcoes[i] === 'true']))
+  };
 }
 
 function lerValor(valor) {
@@ -166,6 +179,9 @@ router.get('/fotos/:tipo/:id', rota(async (req, res) => {
 
   const propria = tipo === 'usuario' && id === membro.id;
   if (!propria && membro.perfil === EQUIPISTA) return res.status(404).send('Imagem nao encontrada');
+  if (!propria && membro.perfil === COORDENADOR && !await lerOpcao(link.movimento, 'reuniao_entrega_pastas')) {
+    return res.status(404).send('Imagem nao encontrada');
+  }
   const filtro = propria
     ? { sql: '1 = 1', params: [] }
     : filtroPessoasDoMembro({ movimento: link.movimento, membro }, tipo);
@@ -178,7 +194,24 @@ router.get('/fotos/:tipo/:id', rota(async (req, res) => {
   enviarFoto(res, pessoa?.foto_perfil);
 }));
 
-router.use(verificarMembroMovimento);
+const lerOpcao = async (movimento, chave) => (
+  await obterConfiguracao(database, `${movimento}:${chave}`, OPCOES_ENCONTRO[chave])
+) === 'true';
+
+// Antes da entrega das pastas, o coordenador só usa o Meu Perfil. Antes da revelação, o equipista não vê a própria equipe.
+const aplicarEtapasDoEncontro = rota(async (req, res, next) => {
+  req.pastasEntregues = req.membro.perfil !== COORDENADOR || await lerOpcao(req.movimento, 'reuniao_entrega_pastas');
+  req.equipesReveladas = req.membro.perfil !== EQUIPISTA || await lerOpcao(req.movimento, 'reuniao_revelacao_equipes');
+  if (!req.equipesReveladas) req.membro.equipe = '';
+  next();
+});
+
+const exigirPastasEntregues = (req, res, next) => (
+  req.pastasEntregues ? next() : res.status(403).json({ erro: 'Disponível depois da reunião de entrega de pastas' })
+);
+
+router.use(verificarMembroMovimento, aplicarEtapasDoEncontro);
+router.use(['/pessoas', '/reunioes'], exigirPastasEntregues);
 router.use('/reunioes', criarRotasReunioes({ rota, obterConfiguracoesMovimento }));
 router.use('/eventos', exigirPerfil(DIRIGENTE), criarRotasEventos({ rota, filtroPessoasDoMembro }));
 
@@ -188,6 +221,7 @@ router.get('/sessao', rota(async (req, res) => {
     nome: req.membro.nome_completo,
     movimento: req.movimento,
     perfil: req.membro.perfil,
+    pastas_entregues: req.pastasEntregues,
     configuracoes: req.membro.perfil === DIRIGENTE ? configuracoes : { nome_encontro: configuracoes.nome_encontro }
   });
 }));
@@ -319,7 +353,7 @@ router.get('/meu-perfil', rota(async (req, res) => {
     [req.membro.id]
   );
   const foto = criarLinkFoto({ tipo: 'usuario', id: req.membro.id, usuarioId: req.membro.id, movimento: req.movimento });
-  res.json({ ...outros, nome_completo, telefone, paroquia, movimento_origem, status, equipe, foto });
+  res.json({ ...outros, nome_completo, telefone, paroquia, movimento_origem, status, equipe, equipes_reveladas: req.equipesReveladas, foto });
 }));
 
 // Os mesmos campos do Meu Perfil do ECRI. Sem o ano do encontro, altera só o contato.
@@ -504,13 +538,12 @@ router.get('/pessoas/:tipo/:id/restricoes', exigirPerfil(DIRIGENTE, COORDENADOR)
 
 router.put('/configuracoes', exigirPerfil(DIRIGENTE), rota(async (req, res) => {
   const nome = String(req.body.nome_encontro || '').trim();
-  const valorTaxa = lerValor(req.body.valor_taxa);
-  const valorBlusa = lerValor(req.body.valor_blusa);
+  const precos = Object.fromEntries(['valor_blusa', 'valor_taxa_jovem', 'valor_taxa_casal'].map(chave => [chave, lerValor(req.body[chave])]));
   const equipes = Array.isArray(req.body.equipes)
     ? [...new Set(req.body.equipes.map(item => String(item).trim()).filter(Boolean))]
     : [];
   if (!nome || nome.length > 100) return res.status(400).json({ erro: 'Informe o nome do encontro' });
-  if (valorTaxa === null || valorBlusa === null) return res.status(400).json({ erro: 'Informe valores válidos' });
+  if (Object.values(precos).includes(null)) return res.status(400).json({ erro: 'Informe valores válidos' });
   if (!equipes.length || equipes.length > 60 || equipes.some(item => item.length > 60)) {
     return res.status(400).json({ erro: 'Informe de 1 a 60 equipes, com até 60 caracteres cada' });
   }
@@ -526,7 +559,8 @@ router.put('/configuracoes', exigirPerfil(DIRIGENTE), rota(async (req, res) => {
     if (emUso) return res.status(400).json({ erro: `A equipe ${emUso.equipe} ainda tem pessoas` });
   }
 
-  const valores = { nome_encontro: nome, valor_taxa: valorTaxa, valor_blusa: valorBlusa, equipes: JSON.stringify(equipes) };
+  const opcoes = Object.fromEntries(Object.keys(OPCOES_ENCONTRO).map(chave => [chave, req.body[chave] === true]));
+  const valores = { nome_encontro: nome, ...precos, ...opcoes, equipes: JSON.stringify(equipes) };
   await database.transaction(async () => {
     for (const [chave, valor] of Object.entries(valores)) {
       await salvarConfiguracao(database, `${req.movimento}:${chave}`, valor);

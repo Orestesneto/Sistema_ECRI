@@ -9,7 +9,7 @@ async function carregarMeuPerfil() {
     const dados = await chamar('/meu-perfil');
     $('formPerfil').reset();
     $('resumoPerfil').textContent = [
-        `Movimento de origem: ${dados.movimento_origem}`, `Status: ${STATUS[dados.status || '']}`, `Equipe: ${dados.equipe || 'SEM EQUIPE'}`
+        `Movimento de origem: ${dados.movimento_origem}`, `Status: ${STATUS[dados.status || '']}`, `Equipe: ${dados.equipes_reveladas ? dados.equipe || 'SEM EQUIPE' : 'aguardando a revelação'}`
     ].join(' · ');
     $('perfilEmail').value = dados.email || '';
     $('perfilNome').value = dados.nome_completo;

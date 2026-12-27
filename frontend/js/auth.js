@@ -12,6 +12,12 @@ async function carregarDisponibilidadeRegistro() {
         if (!response.ok) return;
 
         const configuracoes = await response.json();
+        (configuracoes.movimentos_encerrados || []).forEach((movimento) => {
+            const opcao = document.getElementById(`movimento${movimento}`);
+            opcao.disabled = true;
+            opcao.checked = false;
+            opcao.labels[0].textContent = `${movimento} (cadastros encerrados)`;
+        });
         if (!configuracoes.parar_novos_cadastros) return;
 
         document.getElementById('registro').classList.add('d-none');

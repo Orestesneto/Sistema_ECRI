@@ -10,7 +10,7 @@ const { registrarHistorico } = require('../utils/historico');
 const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../utils/telefone');
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { processarFotoPerfil } = require('../utils/foto');
-const { obterConfiguracao } = require('../utils/configuracoes');
+const { obterConfiguracao, listarMovimentosEncerrados } = require('../utils/configuracoes');
 const { transferirVinculosParaUsuario } = require('../utils/acessoMovimentos');
 const { menorDeIdade, validarResponsavel, salvarResponsavel } = require('../utils/responsavel');
 const { verificarToken } = require('../middleware/auth');
@@ -20,7 +20,8 @@ const router = express.Router();
 router.get('/configuracoes-publicas', async (req, res) => {
   try {
     res.json({
-      parar_novos_cadastros: (await obterConfiguracao(database, 'parar_novos_cadastros', 'false')) === 'true'
+      parar_novos_cadastros: (await obterConfiguracao(database, 'parar_novos_cadastros', 'false')) === 'true',
+      movimentos_encerrados: await listarMovimentosEncerrados(database)
     });
   } catch (err) {
     console.error(err);
@@ -34,6 +35,10 @@ router.post('/registro', async (req, res) => {
     const novosCadastrosBloqueados = (await obterConfiguracao(database, 'parar_novos_cadastros', 'false')) === 'true';
     if (novosCadastrosBloqueados) {
       return res.status(403).json({ erro: 'Novos cadastros estão temporariamente encerrados' });
+    }
+    const origem = normalizarMovimentoOrigem(req.body.movimento_origem);
+    if ((await listarMovimentosEncerrados(database)).includes(origem)) {
+      return res.status(403).json({ erro: `Novos cadastros do ${origem} estão encerrados no momento` });
     }
 
     const {

@@ -345,24 +345,53 @@
                     <div class="col-md-3 d-flex align-items-end"><button class="btn btn-primary w-100" type="submit">Salvar Configurações</button></div>
                 </form>
                 <h3 class="mt-4">Configurações do Encontro</h3>
-                <form class="row g-3" id="formConfiguracoes">
-                    <div class="col-md-6">
+                <form class="border rounded p-3 mt-2" id="formConfiguracoes">
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="configPastas">
+                        <label class="form-check-label" for="configPastas">Reunião de entrega de Pastas já aconteceu</label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="configRevelacao">
+                        <label class="form-check-label" for="configRevelacao">Reunião de Revelação das equipes aconteceu.</label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="configPararBlusas">
+                        <label class="form-check-label" for="configPararBlusas">Parar de receber pedidos de Blusas</label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="configPararCadastros">
+                        <label class="form-check-label" for="configPararCadastros">Parar de receber novos cadastros</label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="configPararPagamentos">
+                        <label class="form-check-label" for="configPararPagamentos">Parar de receber pagamentos</label>
+                    </div>
+                    <p class="text-muted small">Este movimento ainda não recebe pedidos de blusas nem pagamentos pelo sistema. Essas duas opções ficam salvas para quando isso existir.</p>
+                    <h5 class="mt-4 mb-3">Valores das cobranças</h5>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label" for="configBlusa">Preço da camisa</label>
+                            <input class="form-control" type="number" id="configBlusa" min="0" step="0.01" required>
+                        </div>
+                        <div class="col-md-3" id="campoTaxaJovem">
+                            <label class="form-label" for="configTaxaJovem" id="rotuloConfigTaxaJovem">Taxa jovem</label>
+                            <input class="form-control" type="number" id="configTaxaJovem" min="0" step="0.01" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="configTaxaCasal" id="rotuloConfigTaxaCasal">Taxa casal</label>
+                            <input class="form-control" type="number" id="configTaxaCasal" min="0" step="0.01" required>
+                        </div>
+                    </div>
+                    <h5 class="mt-4 mb-3">Nome e equipes</h5>
+                    <div class="mb-3">
                         <label class="form-label" for="configNome">Nome do encontro</label>
                         <input class="form-control" id="configNome" maxlength="100" required>
                     </div>
-                    <div class="col-6 col-md-3">
-                        <label class="form-label" for="configTaxa">Taxa (R$)</label>
-                        <input class="form-control" id="configTaxa" inputmode="decimal" required>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <label class="form-label" for="configBlusa">Blusa (R$)</label>
-                        <input class="form-control" id="configBlusa" inputmode="decimal" required>
-                    </div>
-                    <div class="col-12">
+                    <div class="mb-3">
                         <label class="form-label" for="configEquipes">Equipes (uma por linha)</label>
                         <textarea class="form-control" id="configEquipes" rows="6" required></textarea>
                     </div>
-                    <div class="col-12"><button class="btn btn-success" type="submit">Salvar configurações</button></div>
+                    <button class="btn btn-primary" type="submit">Salvar configurações</button>
                 </form>
             </div>
         </div>
@@ -590,10 +619,10 @@
     <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
     <script src="js/foto-perfil.js?v=20260813-40960-bytes-supabase"></script>
     <script src="js/restricoes-sim-nao.js?v=20260626"></script>
-    <script src="js/movimento-perfil.js?v=20261227-telas"></script>
+    <script src="js/movimento-perfil.js?v=20261227-config"></script>
     <script src="js/movimento-reunioes.js?v=20261227-telas"></script>
     <script src="js/movimento-resumo.js?v=20261227-encerrar"></script>
     <script src="js/movimento-dirigente.js?v=20261227-encerrar"></script>
-    <script src="js/movimento.js?v=20261227-rapido"></script>
+    <script src="js/movimento.js?v=20261227-config"></script>
 </body>
 </html>
