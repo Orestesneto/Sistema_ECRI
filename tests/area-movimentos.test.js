@@ -229,7 +229,7 @@ test('área dos movimentos', async t => {
     const { status, corpo: reuniao } = await criar();
     assert.equal(status, 201);
     const url = `/movimentos/reunioes/${reuniao.id}`;
-    assert.deepEqual((await api('/movimentos/reunioes', { token })).corpo, [{ ...dados, id: reuniao.id }]);
+    assert.deepEqual((await api('/movimentos/reunioes', { token })).corpo, [{ ...dados, id: reuniao.id, minha_presenca: '', pode_gerenciar: true }]);
     assert.deepEqual((await api('/movimentos/reunioes', { token: tokenEc })).corpo, []);
     for (const [caminho, metodo] of [[url, 'PUT'], [url, 'DELETE'], [`${url}/presencas`, 'GET'], [`${url}/presencas`, 'PUT']]) {
       assert.equal((await api(caminho, { token: tokenEc, metodo, dados: metodo === 'GET' ? undefined : dados })).status, 404);
@@ -251,6 +251,63 @@ test('área dos movimentos', async t => {
     assert.equal(Number((await database.get('SELECT COUNT(*) AS n FROM movimento_presencas')).n), 0);
   });
 
+  await t.test('perfis: coordenador cuida da equipe e equipista só de si', async () => {
+    const cpfCoord = '11144477735';
+    const cpfEquip = '12345678909';
+    await database.run('UPDATE usuarios SET cpf = NULL WHERE cpf = ?', [cpfCoord]);
+    const coord = await criarUsuario('COORD', 'ECC', '83910000001', { cpf: cpfCoord });
+    const equip = await criarUsuario('EQUIP', 'ECC', '83910000002', { cpf: cpfEquip });
+    const fora = await criarUsuario('FORA', 'ECC', '83910000003');
+    const por = (quem, caminho, metodo = 'GET', dados) => api(`/movimentos${caminho}`, { token: quem, metodo, dados });
+    const escalar = (id, dados) => por(token, `/pessoas/usuario/${id}/participacao`, 'PUT', { status: 'confirmado', ...dados });
+
+    assert.equal((await escalar(coord, { perfil: 'equipe_dirigente' })).status, 400, 'dirigente só pela Área Exclusiva');
+    assert.equal((await escalar(coord, { perfil: 'coordenador' })).status, 400, 'coordenador precisa de equipe');
+    assert.equal((await escalar(coord, { perfil: 'coordenador', equipe: 'Cozinha' })).status, 200);
+    assert.equal((await escalar(equip, { equipe: 'Cozinha' })).status, 200);
+    assert.equal((await escalar(fora, { equipe: 'Bandinha' })).status, 200);
+    const tCoord = (await entrar('ECC', NASCIMENTO, cpfCoord)).corpo.token;
+    const tEquip = (await entrar('ECC', NASCIMENTO, cpfEquip)).corpo.token;
+    assert.equal((await entrar('EC', NASCIMENTO, cpfEquip)).status, 401);
+
+    assert.deepEqual((await por(tCoord, '/pessoas')).corpo.map(p => p.nome_completo), ['COORD', 'EQUIP']);
+    assert.equal((await por(tCoord, `/pessoas/usuario/${fora}/participacao`, 'PUT', { status: 'negou' })).status, 404);
+    const mudanca = await por(tCoord, `/pessoas/usuario/${equip}/participacao`, 'PUT', { status: 'pendente', equipe: 'Bandinha', perfil: 'coordenador' });
+    assert.deepEqual(mudanca.corpo, { perfil: 'equipista', status: 'pendente', equipe: 'Cozinha' }, 'ignora equipe e perfil');
+    await escalar(equip, { equipe: 'Cozinha' });
+    assert.equal((await por(tCoord, `/pessoas/usuario/${equip}/restricoes`)).status, 200);
+    assert.equal((await por(tCoord, `/pessoas/usuario/${fora}/restricoes`)).status, 404);
+
+    for (const quem of [tCoord, tEquip]) {
+      assert.equal((await por(quem, '/pessoas', 'POST', {})).status, 403);
+      assert.equal((await por(quem, '/configuracoes', 'PUT', {})).status, 403);
+      assert.equal((await por(quem, `/pessoas/usuario/${equip}/contato`, 'PUT', {})).status, 403);
+      assert.deepEqual(Object.keys((await por(quem, '/sessao')).corpo.configuracoes), ['nome_encontro']);
+    }
+    assert.equal((await por(tEquip, '/pessoas')).status, 403);
+    assert.equal((await por(tEquip, `/pessoas/usuario/${equip}/restricoes`)).status, 403);
+    assert.equal((await por(tEquip, `/pessoas/usuario/${equip}/participacao`, 'PUT', { status: 'confirmado' })).status, 403);
+
+    const base = { titulo: 'R', data: '2027-03-01', hora: '20:00', local: 'Salão' };
+    const geral = (await por(token, '/reunioes', 'POST', { ...base, titulo: 'Geral' })).corpo;
+    await por(token, '/reunioes', 'POST', { ...base, titulo: 'Só Bandinha', equipe: 'Bandinha' });
+    const daEquipe = (await por(tCoord, '/reunioes', 'POST', { ...base, titulo: 'Cozinha', equipe: 'Bandinha' })).corpo;
+    assert.equal(daEquipe.equipe, 'Cozinha', 'coordenador cria só para a própria equipe');
+    assert.equal((await por(tEquip, '/reunioes', 'POST', base)).status, 403);
+    assert.equal((await por(tCoord, `/reunioes/${geral.id}`, 'DELETE')).status, 404);
+    assert.equal((await por(tCoord, `/reunioes/${daEquipe.id}/presencas`, 'PUT', { presencas: [{ tipo: 'usuario', id: equip, presenca: 'presente' }] })).status, 200);
+    assert.equal((await por(tEquip, `/reunioes/${daEquipe.id}/presencas`)).status, 404);
+    const doEquipista = (await por(tEquip, '/reunioes')).corpo;
+    assert.deepEqual(doEquipista.map(r => [r.titulo, r.minha_presenca, r.pode_gerenciar]).sort(), [['Cozinha', 'presente', false], ['Geral', '', false]]);
+
+    assert.equal((await por(tEquip, '/meu-perfil')).corpo.equipe, 'Cozinha');
+    assert.equal((await por(tEquip, '/meu-perfil', 'PUT', { telefone: '83910000009', paroquia: 'Guia' })).status, 200);
+    assert.equal((await database.get('SELECT telefone FROM usuarios WHERE id = ?', [equip])).telefone, '83910000009');
+
+    await escalar(coord, { status: 'desistiu' });
+    assert.equal((await por(tCoord, '/pessoas')).status, 403, 'coordenador que desiste perde o acesso à equipe');
+  });
+
   await t.test('ECRI não exclui quem é usado por outro movimento', async () => {
     const excluir = (caminho, quem) => api(caminho, { token: quem, metodo: 'DELETE' });
     assert.equal((await excluir(`/dirigentes/usuarios/${casal}`, tokenEcri)).status, 409);
@@ -258,9 +315,12 @@ test('área dos movimentos', async t => {
     assert.equal((await excluir(`/dirigentes/usuarios/${jovem}`, tokenEcri)).status, 200);
   });
 
-  await t.test('remover o acesso derruba a sessão na hora', async () => {
+  await t.test('quem deixa de ser dirigente perde os poderes na hora', async () => {
     assert.equal((await api(`/desenvolvimento/movimentos/dirigentes/ECC/${dirigente}`, { token: dev, metodo: 'DELETE' })).status, 200);
-    assert.equal((await api('/movimentos/pessoas', { token })).status, 401);
+    assert.equal((await api('/movimentos/pessoas', { token })).status, 403);
+    assert.equal((await api('/movimentos/sessao', { token })).corpo.perfil, 'equipista');
+    await database.run("DELETE FROM movimento_participacoes WHERE movimento = 'ECC' AND usuario_id = ?", [dirigente]);
+    assert.equal((await api('/movimentos/sessao', { token })).status, 401);
   });
 
   await t.test('cinco datas erradas bloqueiam a conta', async () => {

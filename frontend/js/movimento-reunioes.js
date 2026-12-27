@@ -26,16 +26,19 @@ function criarBotao(texto, estilo, rotulo, acao) {
 
 function listarReunioes() {
     if (!reunioes.length) {
-        const vazio = document.createElement('li');
-        vazio.className = 'list-group-item text-muted';
+        const vazio = document.createElement('div');
+        vazio.className = 'alert alert-info';
         vazio.textContent = 'Nenhuma reunião marcada.';
         $('reunioes').replaceChildren(vazio);
         return;
     }
     $('reunioes').replaceChildren(...reunioes.map(reuniao => {
-        const item = document.createElement('li');
-        item.className = 'list-group-item';
-        const titulo = document.createElement('strong');
+        const item = document.createElement('div');
+        item.className = 'card mb-3';
+        const corpo = document.createElement('div');
+        corpo.className = 'card-body';
+        const titulo = document.createElement('h5');
+        titulo.className = 'card-title';
         titulo.textContent = reuniao.titulo;
         const detalhe = document.createElement('div');
         detalhe.className = 'text-muted small mb-2';
@@ -44,12 +47,16 @@ function listarReunioes() {
         ].join(' · ');
         const acoes = document.createElement('div');
         acoes.className = 'd-flex flex-wrap gap-2';
-        acoes.append(
+        const presenca = document.createElement('div');
+        presenca.className = 'small';
+        if (reuniao.minha_presenca) presenca.textContent = `Sua presença: ${PRESENCAS[reuniao.minha_presenca]}`;
+        if (reuniao.pode_gerenciar) acoes.append(
             criarBotao('Chamada', 'outline-primary', `Chamada de ${reuniao.titulo}`, () => abrirChamada(reuniao)),
             criarBotao('Editar', 'outline-secondary', `Editar ${reuniao.titulo}`, () => editarReuniao(reuniao)),
             criarBotao('Excluir', 'outline-danger', `Excluir ${reuniao.titulo}`, () => excluirReuniao(reuniao))
         );
-        item.append(titulo, detalhe, acoes);
+        corpo.append(titulo, detalhe, presenca, acoes);
+        item.append(corpo);
         return item;
     }));
 }
@@ -58,7 +65,7 @@ function editarReuniao(reuniao) {
     reuniaoAtual = reuniao;
     $('tituloReuniao').textContent = reuniao ? 'Editar reunião' : 'Nova reunião';
     $('reuniaoEquipe').replaceChildren(
-        new Option('Todos os confirmados', ''), ...configuracoes.equipes.map(item => new Option(`Equipe ${item}`, item))
+        new Option('Todos os confirmados', ''), ...(configuracoes.equipes || []).map(item => new Option(`Equipe ${item}`, item))
     );
     $('reuniaoAssunto').value = reuniao?.titulo || '';
     $('reuniaoData').value = reuniao?.data || '';

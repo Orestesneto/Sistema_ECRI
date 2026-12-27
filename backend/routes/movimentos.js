@@ -16,6 +16,9 @@ const { assinarSessao, lerSessao, autenticar } = require('../utils/credenciaisMo
 
 const router = express.Router();
 const TABELA_POR_TIPO = { usuario: 'usuarios', externo: 'pessoas_externas' };
+const DIRIGENTE = 'equipe_dirigente';
+const COORDENADOR = 'coordenador';
+const EQUIPISTA = 'equipista';
 const STATUS_VALIDOS = ['pendente', 'confirmado', 'negou', 'desistiu'];
 const EQUIPES_INICIAIS = EQUIPES.filter(equipe => equipe !== 'SEM EQUIPE');
 
@@ -28,18 +31,23 @@ const rota = acao => async (req, res, next) => {
   }
 };
 
-function obterDirigente(usuarioId, movimento) {
+function obterMembro(usuarioId, movimento) {
   return database.get(
-    `SELECT u.id, u.nome_completo
+    `SELECT u.id, u.nome_completo, u.telefone, u.paroquia, u.movimento_origem,
+            mp.perfil, mp.status, COALESCE(mp.equipe, '') AS equipe
      FROM movimento_participacoes mp
      JOIN usuarios u ON u.id = mp.usuario_id
-     WHERE mp.usuario_id = ? AND mp.movimento = ? AND mp.perfil = 'equipe_dirigente'`,
-    [usuarioId, movimento]
+     WHERE mp.usuario_id = ? AND mp.movimento = ? AND mp.perfil IN (?, ?, ?)`,
+    [usuarioId, movimento, DIRIGENTE, COORDENADOR, EQUIPISTA]
   );
 }
 
-// Confere no banco a cada chamada: remover o acesso vale na hora.
-async function verificarDirigenteMovimento(req, res, next) {
+const exigirPerfil = (...perfis) => (req, res, next) => (
+  perfis.includes(req.membro.perfil) ? next() : res.status(403).json({ erro: 'Acesso negado' })
+);
+
+// Confere no banco a cada chamada: mudar o perfil ou a equipe vale na hora.
+async function verificarMembroMovimento(req, res, next) {
   let sessao;
   try {
     sessao = lerSessao(req.headers.authorization?.split(' ')[1]);
@@ -48,12 +56,12 @@ async function verificarDirigenteMovimento(req, res, next) {
   }
 
   try {
-    const dirigente = await obterDirigente(sessao.id, sessao.movimento);
-    if (!dirigente) {
+    const membro = await obterMembro(sessao.id, sessao.movimento);
+    if (!membro) {
       return res.status(401).json({ erro: 'Sessão inválida ou expirada' });
     }
     req.movimento = sessao.movimento;
-    req.dirigente = dirigente;
+    req.membro = membro;
     next();
   } catch (err) {
     console.error(err);
@@ -68,16 +76,24 @@ async function erroTelefone(telefone, movimentoOrigem, opcoes) {
   return erro.startsWith('Telefone já cadastrado') ? 'Telefone já usado em outro cadastro' : erro;
 }
 
-// Mesma resposta para pessoa inexistente e fora do alcance do movimento.
+// Além do alcance do movimento, o coordenador só chega à própria equipe.
+function filtroPessoasDoMembro(req, tipo) {
+  const filtro = filtroPessoasVisiveis(req.movimento, tipo, 'p');
+  if (req.membro.perfil === DIRIGENTE) return filtro;
+  return { sql: `${filtro.sql} AND mp.equipe <> '' AND mp.equipe = ?`, params: [...filtro.params, req.membro.equipe] };
+}
+
+// Mesma resposta para pessoa inexistente e fora do alcance.
 async function carregarPessoa(req, res, next) {
   try {
     const { tipo } = req.params;
     const id = Number(req.params.id);
     if (Object.hasOwn(TABELA_POR_TIPO, tipo) && Number.isInteger(id) && id > 0) {
-      const filtro = filtroPessoasVisiveis(req.movimento, tipo, 'p');
+      const filtro = filtroPessoasDoMembro(req, tipo);
       req.pessoa = await database.get(
         `SELECT p.id, p.telefone, p.paroquia, p.movimento_origem,
-                p.restricao_medica, p.restricao_alimentar, p.restricao_medicacao, mp.status
+                p.restricao_medica, p.restricao_alimentar, p.restricao_medicacao,
+                mp.status, mp.perfil, COALESCE(mp.equipe, '') AS equipe
          FROM ${TABELA_POR_TIPO[tipo]} p
          LEFT JOIN movimento_participacoes mp ON mp.${COLUNA_POR_TIPO[tipo]} = p.id AND mp.movimento = ?
          WHERE p.id = ? AND ${filtro.sql}`,
@@ -123,23 +139,25 @@ router.post('/login', rota(async (req, res) => {
   res.json({ token: assinarSessao({ usuarioId: acesso.usuarioId, movimento }) });
 }));
 
-router.use(verificarDirigenteMovimento);
+router.use(verificarMembroMovimento);
 router.use('/reunioes', criarRotasReunioes({ rota, obterConfiguracoesMovimento }));
 
 router.get('/sessao', rota(async (req, res) => {
+  const configuracoes = await obterConfiguracoesMovimento(req.movimento);
   res.json({
-    nome: req.dirigente.nome_completo,
+    nome: req.membro.nome_completo,
     movimento: req.movimento,
-    configuracoes: await obterConfiguracoesMovimento(req.movimento)
+    perfil: req.membro.perfil,
+    configuracoes: req.membro.perfil === DIRIGENTE ? configuracoes : { nome_encontro: configuracoes.nome_encontro }
   });
 }));
 
-router.get('/pessoas', rota(async (req, res) => {
+router.get('/pessoas', exigirPerfil(DIRIGENTE, COORDENADOR), rota(async (req, res) => {
   const buscar = tipo => {
-    const filtro = filtroPessoasVisiveis(req.movimento, tipo, 'p');
+    const filtro = filtroPessoasDoMembro(req, tipo);
     return database.all(
       `SELECT p.id, p.cpf, p.nome_completo, p.telefone, p.paroquia, p.movimento_origem, p.ano_encontro,
-              mp.status, mp.equipe
+              mp.status, mp.equipe, mp.perfil
        FROM ${TABELA_POR_TIPO[tipo]} p
        LEFT JOIN movimento_participacoes mp ON mp.${COLUNA_POR_TIPO[tipo]} = p.id AND mp.movimento = ?
        WHERE ${filtro.sql}`,
@@ -148,7 +166,7 @@ router.get('/pessoas', rota(async (req, res) => {
   };
   const [usuarios, externos] = await Promise.all([buscar('usuario'), buscar('externo')]);
   const formatar = tipo => ({ cpf, ...pessoa }) => ({
-    ...pessoa, tipo, status: pessoa.status || '', equipe: pessoa.equipe || ''
+    ...pessoa, tipo, status: pessoa.status || '', equipe: pessoa.equipe || '', perfil: pessoa.perfil || ''
   });
   const pessoas = [
     ...usuarios.map(formatar('usuario')),
@@ -158,7 +176,7 @@ router.get('/pessoas', rota(async (req, res) => {
 }));
 
 // Cadastra quem fez o encontro deste movimento. A pessoa entra no cadastro compartilhado.
-router.post('/pessoas', rota(async (req, res) => {
+router.post('/pessoas', exigirPerfil(DIRIGENTE), rota(async (req, res) => {
   const nome = String(req.body.nome_completo || '').trim().replace(/\s+/g, ' ').toUpperCase();
   const telefone = normalizarCampoTelefoneContato(req.body.telefone);
   const paroquia = normalizarParoquia(req.body.paroquia);
@@ -197,27 +215,26 @@ router.post('/pessoas', rota(async (req, res) => {
       `INSERT INTO pessoas_externas (
          nome_completo, nome_cracha, telefone, paroquia, movimento_origem, ano_encontro, equipe, criado_por
        ) VALUES (?, ?, ?, ?, ?, ?, 'SEM EQUIPE', ?)`,
-      [nome, nome, telefone, paroquia, req.movimento, pessoa.ano_encontro, req.dirigente.id]
+      [nome, nome, telefone, paroquia, req.movimento, pessoa.ano_encontro, req.membro.id]
     );
-    if (responsavel) await salvarResponsavel(database, 'externo', lastID, responsavel, req.dirigente.id);
-    await registrarHistorico(req.dirigente.id, 'pessoa_cadastrada_por_movimento', {
-      movimento: req.movimento, criado_por: req.dirigente.id, pessoa_id: lastID, nome_completo: nome
+    if (responsavel) await salvarResponsavel(database, 'externo', lastID, responsavel, req.membro.id);
+    await registrarHistorico(req.membro.id, 'pessoa_cadastrada_por_movimento', {
+      movimento: req.movimento, criado_por: req.membro.id, pessoa_id: lastID, nome_completo: nome
     }, { obrigatorio: true });
     return lastID;
   });
-  res.status(201).json({ ...pessoa, id, tipo: 'externo', status: '', equipe: '' });
+  res.status(201).json({ ...pessoa, id, tipo: 'externo', status: '', equipe: '', perfil: '' });
 }));
 
-router.put('/pessoas/:tipo/:id/contato', carregarPessoa, rota(async (req, res) => {
-  const { tipo } = req.params;
+async function salvarContato(req, res, tipo, pessoa) {
   const telefone = normalizarCampoTelefoneContato(req.body.telefone);
   const paroquia = normalizarParoquia(req.body.paroquia);
   if (!paroquiaValida(paroquia)) return res.status(400).json({ erro: 'Informe a paróquia' });
 
-  if (telefone !== normalizarCampoTelefoneContato(req.pessoa.telefone)) {
-    const erro = await erroTelefone(telefone, req.pessoa.movimento_origem, {
-      ignorarUsuarioId: tipo === 'usuario' ? req.pessoa.id : null,
-      ignorarPessoaExternaId: tipo === 'externo' ? req.pessoa.id : null
+  if (telefone !== normalizarCampoTelefoneContato(pessoa.telefone)) {
+    const erro = await erroTelefone(telefone, pessoa.movimento_origem, {
+      ignorarUsuarioId: tipo === 'usuario' ? pessoa.id : null,
+      ignorarPessoaExternaId: tipo === 'externo' ? pessoa.id : null
     });
     if (erro) return res.status(400).json({ erro });
   }
@@ -225,15 +242,26 @@ router.put('/pessoas/:tipo/:id/contato', carregarPessoa, rota(async (req, res) =
   await database.transaction(async () => {
     await database.run(
       `UPDATE ${TABELA_POR_TIPO[tipo]} SET telefone = ?, paroquia = ? WHERE id = ?`,
-      [telefone, paroquia, req.pessoa.id]
+      [telefone, paroquia, pessoa.id]
     );
-    await registrarHistorico(req.dirigente.id, 'contato_editado_por_movimento', {
-      movimento: req.movimento, alterado_por: req.dirigente.id, tipo_cadastro: tipo, pessoa_id: req.pessoa.id,
-      antes: { telefone: req.pessoa.telefone, paroquia: req.pessoa.paroquia }, depois: { telefone, paroquia }
+    await registrarHistorico(req.membro.id, 'contato_editado_por_movimento', {
+      movimento: req.movimento, alterado_por: req.membro.id, tipo_cadastro: tipo, pessoa_id: pessoa.id,
+      antes: { telefone: pessoa.telefone, paroquia: pessoa.paroquia }, depois: { telefone, paroquia }
     }, { obrigatorio: true });
   });
   res.json({ telefone, paroquia });
+}
+
+router.put('/pessoas/:tipo/:id/contato', exigirPerfil(DIRIGENTE), carregarPessoa, rota(
+  (req, res) => salvarContato(req, res, req.params.tipo, req.pessoa)
+));
+
+router.get('/meu-perfil', rota(async (req, res) => {
+  const { nome_completo, telefone, paroquia, movimento_origem, status, equipe } = req.membro;
+  res.json({ nome_completo, telefone, paroquia, movimento_origem, status, equipe });
 }));
+
+router.put('/meu-perfil', rota((req, res) => salvarContato(req, res, 'usuario', req.membro)));
 
 // O responsável só interessa ao EAC e só às pessoas que vieram dele.
 function exigirPessoaDoEac(req, res, next) {
@@ -241,7 +269,7 @@ function exigirPessoaDoEac(req, res, next) {
   res.status(404).json({ erro: 'Pessoa não encontrada' });
 }
 
-router.get('/pessoas/:tipo/:id/responsavel', carregarPessoa, exigirPessoaDoEac, rota(async (req, res) => {
+router.get('/pessoas/:tipo/:id/responsavel', exigirPerfil(DIRIGENTE), carregarPessoa, exigirPessoaDoEac, rota(async (req, res) => {
   const responsavel = await database.get(
     `SELECT nome, telefone, autorizado_em FROM responsaveis WHERE ${COLUNA_POR_TIPO[req.params.tipo]} = ?`,
     [req.pessoa.id]
@@ -249,55 +277,74 @@ router.get('/pessoas/:tipo/:id/responsavel', carregarPessoa, exigirPessoaDoEac, 
   res.json(responsavel || { nome: '', telefone: '', autorizado_em: null });
 }));
 
-router.put('/pessoas/:tipo/:id/responsavel', carregarPessoa, exigirPessoaDoEac, rota(async (req, res) => {
+router.put('/pessoas/:tipo/:id/responsavel', exigirPerfil(DIRIGENTE), carregarPessoa, exigirPessoaDoEac, rota(async (req, res) => {
   const { erro, responsavel } = validarResponsavel(req.body);
   if (erro) return res.status(400).json({ erro });
   await database.transaction(async () => {
-    await salvarResponsavel(database, req.params.tipo, req.pessoa.id, responsavel, req.dirigente.id);
-    await registrarHistorico(req.dirigente.id, 'responsavel_registrado', {
-      movimento: req.movimento, alterado_por: req.dirigente.id,
+    await salvarResponsavel(database, req.params.tipo, req.pessoa.id, responsavel, req.membro.id);
+    await registrarHistorico(req.membro.id, 'responsavel_registrado', {
+      movimento: req.movimento, alterado_por: req.membro.id,
       tipo_cadastro: req.params.tipo, pessoa_id: req.pessoa.id, ...responsavel
     }, { obrigatorio: true });
   });
   res.json(responsavel);
 }));
 
-router.put('/pessoas/:tipo/:id/participacao', carregarPessoa, rota(async (req, res) => {
+// O coordenador muda só a situação; equipe e perfil são do dirigente.
+// O perfil de dirigente é liberado apenas pela Área Exclusiva.
+router.put('/pessoas/:tipo/:id/participacao', exigirPerfil(DIRIGENTE, COORDENADOR), carregarPessoa, rota(async (req, res) => {
   const { status } = req.body;
   if (!STATUS_VALIDOS.includes(status)) return res.status(400).json({ erro: 'Status inválido' });
 
-  let equipe = String(req.body.equipe || '').trim();
-  if (['negou', 'desistiu'].includes(status)) equipe = '';
-  const { equipes } = await obterConfiguracoesMovimento(req.movimento);
-  if (equipe && !equipes.includes(equipe)) return res.status(400).json({ erro: 'Equipe inválida' });
+  const ehDirigente = req.membro.perfil === DIRIGENTE;
+  if (!ehDirigente && req.pessoa.perfil === DIRIGENTE) {
+    return res.status(403).json({ erro: 'Só o dirigente pode alterar outro dirigente' });
+  }
+
+  let equipe = ehDirigente ? String(req.body.equipe || '').trim() : req.pessoa.equipe;
+  let perfil = req.pessoa.perfil || EQUIPISTA;
+  if (ehDirigente && perfil !== DIRIGENTE && req.body.perfil !== undefined) {
+    if (![COORDENADOR, EQUIPISTA].includes(req.body.perfil)) return res.status(400).json({ erro: 'Perfil inválido' });
+    perfil = req.body.perfil;
+  }
+  if (['negou', 'desistiu'].includes(status)) {
+    equipe = '';
+    if (perfil === COORDENADOR) perfil = EQUIPISTA;
+  }
+  if (perfil === COORDENADOR && !equipe) return res.status(400).json({ erro: 'Escolha a equipe do coordenador' });
+  if (ehDirigente && equipe) {
+    const { equipes } = await obterConfiguracoesMovimento(req.movimento);
+    if (!equipes.includes(equipe)) return res.status(400).json({ erro: 'Equipe inválida' });
+  }
 
   const coluna = COLUNA_POR_TIPO[req.params.tipo];
   await database.run(
     `INSERT INTO movimento_participacoes (${coluna}, movimento, perfil, status, equipe)
-     VALUES (?, ?, 'equipista', ?, ?)
-     ON CONFLICT (movimento, ${coluna}) DO UPDATE SET status = excluded.status, equipe = excluded.equipe`,
-    [req.pessoa.id, req.movimento, status, equipe]
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (movimento, ${coluna}) DO UPDATE SET
+       perfil = excluded.perfil, status = excluded.status, equipe = excluded.equipe`,
+    [req.pessoa.id, req.movimento, perfil, status, equipe]
   );
-  await registrarHistorico(req.dirigente.id, 'participacao_alterada_por_movimento', {
-    movimento: req.movimento, alterado_por: req.dirigente.id,
-    tipo_cadastro: req.params.tipo, pessoa_id: req.pessoa.id, status, equipe
+  await registrarHistorico(req.membro.id, 'participacao_alterada_por_movimento', {
+    movimento: req.movimento, alterado_por: req.membro.id,
+    tipo_cadastro: req.params.tipo, pessoa_id: req.pessoa.id, perfil, status, equipe
   });
-  res.json({ status, equipe });
+  res.json({ perfil, status, equipe });
 }));
 
 // Dado de saúde: só de quem está confirmado neste movimento, com registro de quem consultou.
-router.get('/pessoas/:tipo/:id/restricoes', carregarPessoa, rota(async (req, res) => {
+router.get('/pessoas/:tipo/:id/restricoes', exigirPerfil(DIRIGENTE, COORDENADOR), carregarPessoa, rota(async (req, res) => {
   if (req.pessoa.status !== 'confirmado') {
     return res.status(403).json({ erro: 'Restrições disponíveis apenas para confirmados neste movimento' });
   }
-  await registrarHistorico(req.dirigente.id, 'restricoes_consultadas_por_movimento', {
+  await registrarHistorico(req.membro.id, 'restricoes_consultadas_por_movimento', {
     movimento: req.movimento, tipo_cadastro: req.params.tipo, pessoa_id: req.pessoa.id
   }, { obrigatorio: true });
   const { restricao_medica, restricao_alimentar, restricao_medicacao } = req.pessoa;
   res.json({ restricao_medica, restricao_alimentar, restricao_medicacao });
 }));
 
-router.put('/configuracoes', rota(async (req, res) => {
+router.put('/configuracoes', exigirPerfil(DIRIGENTE), rota(async (req, res) => {
   const nome = String(req.body.nome_encontro || '').trim();
   const valorTaxa = lerValor(req.body.valor_taxa);
   const valorBlusa = lerValor(req.body.valor_blusa);
@@ -327,7 +374,7 @@ router.put('/configuracoes', rota(async (req, res) => {
       await salvarConfiguracao(database, `${req.movimento}:${chave}`, valor);
     }
   });
-  await registrarHistorico(req.dirigente.id, 'configuracoes_movimento_atualizadas', { movimento: req.movimento, ...valores });
+  await registrarHistorico(req.membro.id, 'configuracoes_movimento_atualizadas', { movimento: req.movimento, ...valores });
   res.json(await obterConfiguracoesMovimento(req.movimento));
 }));
 

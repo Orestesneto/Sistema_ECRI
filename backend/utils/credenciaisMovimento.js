@@ -21,42 +21,42 @@ function lerSessao(token) {
   return jwt.verify(token, segredoMovimento());
 }
 
-// Mesma credencial do ECRI (CPF e data de nascimento), só para dirigentes do movimento.
+// Mesma credencial do ECRI (CPF e data de nascimento), para quem tem perfil no movimento.
 async function autenticar(database, { cpf, dataNascimento, movimento }) {
-  const dirigente = await database.get(
+  const membro = await database.get(
     `SELECT u.id, u.senha, t.bloqueado_ate
      FROM usuarios u
      JOIN movimento_participacoes mp ON mp.usuario_id = u.id
      LEFT JOIN tentativas_login_movimento t ON t.usuario_id = u.id
-     WHERE u.cpf = ? AND mp.movimento = ? AND mp.perfil = 'equipe_dirigente'`,
+     WHERE u.cpf = ? AND mp.movimento = ? AND mp.perfil IN ('equipe_dirigente', 'coordenador', 'equipista')`,
     [cpf, movimento]
   );
   const agora = Date.now();
-  if (Number(dirigente?.bloqueado_ate || 0) > agora) return { bloqueado: true };
+  if (Number(membro?.bloqueado_ate || 0) > agora) return { bloqueado: true };
 
-  if (dirigente) {
+  if (membro) {
     // Conta antes de comparar, para tentativas simultâneas não escaparem do limite.
     await database.run(
       `INSERT INTO tentativas_login_movimento (usuario_id, tentativas) VALUES (?, 0)
        ON CONFLICT (usuario_id) DO NOTHING`,
-      [dirigente.id]
+      [membro.id]
     );
     await database.run(
       `UPDATE tentativas_login_movimento SET
          bloqueado_ate = CASE WHEN tentativas + 1 >= ? THEN ? ELSE bloqueado_ate END,
          tentativas = CASE WHEN tentativas + 1 >= ? THEN 0 ELSE tentativas + 1 END
        WHERE usuario_id = ?`,
-      [MAX_TENTATIVAS, agora + BLOQUEIO_MS, MAX_TENTATIVAS, dirigente.id]
+      [MAX_TENTATIVAS, agora + BLOQUEIO_MS, MAX_TENTATIVAS, membro.id]
     );
   }
 
-  const correta = await bcrypt.compare(dataNascimento, dirigente?.senha || HASH_FICTICIO);
-  if (!dirigente || !correta) return {};
+  const correta = await bcrypt.compare(dataNascimento, membro?.senha || HASH_FICTICIO);
+  if (!membro || !correta) return {};
   await database.run(
     'UPDATE tentativas_login_movimento SET tentativas = 0, bloqueado_ate = 0 WHERE usuario_id = ?',
-    [dirigente.id]
+    [membro.id]
   );
-  return { usuarioId: dirigente.id };
+  return { usuarioId: membro.id };
 }
 
 module.exports = { assinarSessao, lerSessao, autenticar };

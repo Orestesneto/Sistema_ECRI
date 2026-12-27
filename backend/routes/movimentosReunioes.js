@@ -24,9 +24,25 @@ function lerReuniao(corpo, equipes) {
   return { reuniao };
 }
 
-// Montado dentro de /api/movimentos, já depois da verificação do dirigente.
+// Montado dentro de /api/movimentos, já depois da verificação do membro.
 module.exports = function criarRotasReunioes({ rota, obterConfiguracoesMovimento }) {
   const router = express.Router();
+
+  const ehDirigente = req => req.membro.perfil === 'equipe_dirigente';
+
+  // Coordenador cuida só das reuniões da própria equipe; as gerais são do dirigente.
+  const podeGerenciar = (req, reuniao) => ehDirigente(req)
+    || (req.membro.perfil === 'coordenador' && Boolean(req.membro.equipe) && reuniao.equipe === req.membro.equipe);
+
+  const exigirGestor = (req, res, next) => (
+    ehDirigente(req) || (req.membro.perfil === 'coordenador' && req.membro.equipe)
+      ? next() : res.status(403).json({ erro: 'Acesso negado' })
+  );
+
+  const lerReuniaoDoMembro = async req => {
+    if (!ehDirigente(req)) return lerReuniao({ ...req.body, equipe: req.membro.equipe }, [req.membro.equipe]);
+    return lerReuniao(req.body, (await obterConfiguracoesMovimento(req.movimento)).equipes);
+  };
 
   const carregarReuniao = rota(async (req, res, next) => {
     const id = Number(req.params.id);
@@ -34,7 +50,7 @@ module.exports = function criarRotasReunioes({ rota, obterConfiguracoesMovimento
       'SELECT id, titulo, data, hora, local, equipe FROM movimento_reunioes WHERE id = ? AND movimento = ?',
       [id, req.movimento]
     );
-    if (!req.reuniao) return res.status(404).json({ erro: 'Reunião não encontrada' });
+    if (!req.reuniao || !podeGerenciar(req, req.reuniao)) return res.status(404).json({ erro: 'Reunião não encontrada' });
     next();
   });
 
@@ -55,35 +71,39 @@ module.exports = function criarRotasReunioes({ rota, obterConfiguracoesMovimento
   }
 
   router.get('/', rota(async (req, res) => {
-    res.json(await database.all(
-      `SELECT id, titulo, data, hora, local, equipe FROM movimento_reunioes
-       WHERE movimento = ? ORDER BY data DESC, hora DESC`,
-      [req.movimento]
-    ));
+    const reunioes = await database.all(
+      `SELECT r.id, r.titulo, r.data, r.hora, r.local, r.equipe, pr.status AS minha_presenca
+       FROM movimento_reunioes r
+       LEFT JOIN movimento_presencas pr ON pr.reuniao_id = r.id AND pr.usuario_id = ?
+       WHERE r.movimento = ? AND (? = 1 OR r.equipe = '' OR r.equipe = ?)
+       ORDER BY r.data DESC, r.hora DESC`,
+      [req.membro.id, req.movimento, ehDirigente(req) ? 1 : 0, req.membro.equipe]
+    );
+    res.json(reunioes.map(reuniao => ({
+      ...reuniao, minha_presenca: reuniao.minha_presenca || '', pode_gerenciar: podeGerenciar(req, reuniao)
+    })));
   }));
 
-  router.post('/', rota(async (req, res) => {
-    const { equipes } = await obterConfiguracoesMovimento(req.movimento);
-    const { erro, reuniao } = lerReuniao(req.body, equipes);
+  router.post('/', exigirGestor, rota(async (req, res) => {
+    const { erro, reuniao } = await lerReuniaoDoMembro(req);
     if (erro) return res.status(400).json({ erro });
     const { lastID } = await database.run(
       `INSERT INTO movimento_reunioes (movimento, titulo, data, hora, local, equipe, criada_por)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [req.movimento, ...Object.values(reuniao), req.dirigente.id]
+      [req.movimento, ...Object.values(reuniao), req.membro.id]
     );
-    await registrarHistorico(req.dirigente.id, 'reuniao_movimento_criada', { movimento: req.movimento, reuniao_id: lastID, ...reuniao });
+    await registrarHistorico(req.membro.id, 'reuniao_movimento_criada', { movimento: req.movimento, reuniao_id: lastID, ...reuniao });
     res.status(201).json({ id: lastID, ...reuniao });
   }));
 
   router.put('/:id', carregarReuniao, rota(async (req, res) => {
-    const { equipes } = await obterConfiguracoesMovimento(req.movimento);
-    const { erro, reuniao } = lerReuniao(req.body, equipes);
+    const { erro, reuniao } = await lerReuniaoDoMembro(req);
     if (erro) return res.status(400).json({ erro });
     await database.run(
       'UPDATE movimento_reunioes SET titulo = ?, data = ?, hora = ?, local = ?, equipe = ? WHERE id = ?',
       [...Object.values(reuniao), req.reuniao.id]
     );
-    await registrarHistorico(req.dirigente.id, 'reuniao_movimento_editada', { movimento: req.movimento, antes: req.reuniao, depois: reuniao });
+    await registrarHistorico(req.membro.id, 'reuniao_movimento_editada', { movimento: req.movimento, antes: req.reuniao, depois: reuniao });
     res.json({ id: req.reuniao.id, ...reuniao });
   }));
 
@@ -92,7 +112,7 @@ module.exports = function criarRotasReunioes({ rota, obterConfiguracoesMovimento
       await database.run('DELETE FROM movimento_presencas WHERE reuniao_id = ?', [req.reuniao.id]);
       await database.run('DELETE FROM movimento_reunioes WHERE id = ?', [req.reuniao.id]);
     });
-    await registrarHistorico(req.dirigente.id, 'reuniao_movimento_excluida', { movimento: req.movimento, ...req.reuniao });
+    await registrarHistorico(req.membro.id, 'reuniao_movimento_excluida', { movimento: req.movimento, ...req.reuniao });
     res.json({ mensagem: 'Reunião excluída' });
   }));
 
@@ -117,7 +137,7 @@ module.exports = function criarRotasReunioes({ rota, obterConfiguracoesMovimento
         await database.run(
           `INSERT INTO movimento_presencas (reuniao_id, ${coluna}, status, registrada_por) VALUES (?, ?, ?, ?)
            ON CONFLICT (reuniao_id, ${coluna}) DO UPDATE SET status = excluded.status, registrada_por = excluded.registrada_por`,
-          [req.reuniao.id, id, presenca, req.dirigente.id]
+          [req.reuniao.id, id, presenca, req.membro.id]
         );
       }
     });
