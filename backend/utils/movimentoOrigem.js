@@ -1,5 +1,5 @@
 const MOVIMENTO_JOVENS_EJC_CASADOS = 'JOVENS EJC CASADOS';
-const MOVIMENTOS_ORIGEM = ['EC', 'EJC', 'ECC', MOVIMENTO_JOVENS_EJC_CASADOS, 'ECRI'];
+const MOVIMENTOS_ORIGEM = ['EC', 'EJC', 'ECC', MOVIMENTO_JOVENS_EJC_CASADOS, 'ECRI', 'EAC'];
 
 function normalizarMovimentoOrigem(movimentoOrigem) {
   if (typeof movimentoOrigem !== 'string') {

@@ -63,6 +63,30 @@
                 </form>
             </details>
 
+            <details class="card mb-3" id="painelCadastro">
+                <summary class="card-header">Cadastrar pessoa</summary>
+                <form class="card-body row g-3" id="formCadastro">
+                    <p class="text-muted mb-0" id="ajudaCadastro"></p>
+                    <div class="col-md-8">
+                        <label class="form-label" for="novoNome" id="rotuloNovoNome">Nome completo</label>
+                        <input class="form-control" id="novoNome" maxlength="150" autocomplete="off" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="novoTelefone">Telefone com DDD</label>
+                        <input class="form-control" id="novoTelefone" inputmode="tel" autocomplete="off" required>
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label" for="novaParoquia">Paróquia</label>
+                        <input class="form-control" id="novaParoquia" required>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label" for="novoAno">Ano do encontro</label>
+                        <input class="form-control" id="novoAno" inputmode="numeric" maxlength="4" required>
+                    </div>
+                    <div class="col-12"><button class="btn btn-primary" type="submit">Cadastrar</button></div>
+                </form>
+            </details>
+
             <div class="row g-2 mb-2">
                 <div class="col-md-8">
                     <label class="form-label" for="busca">Buscar por nome ou telefone</label>

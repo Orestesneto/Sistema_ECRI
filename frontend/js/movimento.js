@@ -63,6 +63,8 @@ async function abrirArea() {
     const sessao = await chamar('/sessao');
     $('nomeDirigente').textContent = `${sessao.movimento} · ${sessao.nome}`;
     mostrarConfiguracoes(sessao.configuracoes);
+    $('ajudaCadastro').textContent = `Para quem fez o ${sessao.movimento}. O cadastro também fica visível aos movimentos com acesso ao ${sessao.movimento}.`;
+    $('rotuloNovoNome').textContent = sessao.movimento === 'ECC' ? 'Nome do casal (marido e esposa)' : 'Nome completo';
     pessoas = await chamar('/pessoas');
     $('acesso').hidden = true;
     $('area').hidden = false;
@@ -144,6 +146,19 @@ aoEnviar('formConfiguracoes', async () => {
         equipes: $('configEquipes').value.split('\n')
     }));
     avisar('Configurações salvas');
+});
+
+aoEnviar('formCadastro', async formulario => {
+    const pessoa = await chamar('/pessoas', 'POST', {
+        nome_completo: $('novoNome').value, telefone: $('novoTelefone').value,
+        paroquia: $('novaParoquia').value, ano_encontro: $('novoAno').value
+    });
+    pessoas.push(pessoa);
+    pessoas.sort((a, b) => a.nome_completo.localeCompare(b.nome_completo, 'pt-BR'));
+    formulario.reset();
+    $('painelCadastro').open = false;
+    listar();
+    avisar(`${pessoa.nome_completo} cadastrado(a)`);
 });
 
 aoEnviar('formParticipacao', () => salvarPessoa('participacao', {

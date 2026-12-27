@@ -10,7 +10,7 @@ function duplicidadePermitidaPorMovimento(movimentoA, movimentoB) {
       ? movimentoNormalizadoA
       : '';
 
-  return ['EC', 'EJC', 'ECC', 'ECRI'].includes(outroMovimento);
+  return ['EC', 'EJC', 'ECC', 'EAC', 'ECRI'].includes(outroMovimento);
 }
 
 function normalizarTelefoneCelular(valor) {

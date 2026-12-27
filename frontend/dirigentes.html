@@ -80,6 +80,10 @@
                                         <label class="form-check-label" for="movimentoDirigenteEJC">EJC</label>
                                     </div>
                                     <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="movimentoDirigente" id="movimentoDirigenteEAC" value="EAC" required disabled>
+                                        <label class="form-check-label" for="movimentoDirigenteEAC">EAC</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
                                         <input class="form-check-input" type="radio" name="movimentoDirigente" id="movimentoDirigenteECC" value="ECC" required disabled>
                                         <label class="form-check-label" for="movimentoDirigenteECC">ECC</label>
                                     </div>
@@ -276,6 +280,7 @@
                             <option value="">Selecione...</option>
                             <option value="EC">EC</option>
                             <option value="EJC">EJC</option>
+                            <option value="EAC">EAC</option>
                             <option value="ECC">ECC</option>
                             <option value="JOVENS EJC CASADOS">Jovens EJC casados</option>
                             <option value="ECRI">ECRI</option>
@@ -363,6 +368,7 @@
                             <option value="">Todos</option>
                             <option value="EC">EC</option>
                             <option value="EJC">EJC</option>
+                            <option value="EAC">EAC</option>
                             <option value="ECC">ECC</option>
                             <option value="JOVENS EJC CASADOS">Jovens EJC casados</option>
                             <option value="ECRI">ECRI</option>
@@ -583,7 +589,7 @@
                             <input class="form-control" type="number" id="valorTaxaCriancaDirigente" min="0.01" step="0.01" required>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label" for="valorTaxaJovemDirigente">Taxa jovem (EC / EJC)</label>
+                            <label class="form-label" for="valorTaxaJovemDirigente">Taxa jovem (EC / EJC / EAC)</label>
                             <input class="form-control" type="number" id="valorTaxaJovemDirigente" min="0.01" step="0.01" required>
                         </div>
                         <div class="col-md-3">
@@ -766,6 +772,7 @@ Você está na equipe [EQUIPE]. Por favor, confirme seus dados no link de partic
                                 <option value="">Selecione...</option>
                                 <option value="EC">EC</option>
                                 <option value="EJC">EJC</option>
+                                <option value="EAC">EAC</option>
                                 <option value="ECC">ECC</option>
                                 <option value="JOVENS EJC CASADOS">Jovens EJC casados</option>
                                 <option value="ECRI">ECRI</option>
@@ -837,6 +844,7 @@ Você está na equipe [EQUIPE]. Por favor, confirme seus dados no link de partic
                                     <option value="">Selecione...</option>
                                     <option value="EC">EC</option>
                                     <option value="EJC">EJC</option>
+                                    <option value="EAC">EAC</option>
                                     <option value="ECC">ECC</option>
                                     <option value="JOVENS EJC CASADOS">Jovens EJC casados</option>
                                     <option value="ECRI">ECRI</option>
@@ -985,7 +993,7 @@ Você está na equipe [EQUIPE]. Por favor, confirme seus dados no link de partic
     <script src="js/foto-perfil.js?v=20260813-40960-bytes-supabase"></script>
     <script src="js/restricoes-sim-nao.js?v=20260626"></script>
     <script src="js/notificacoes.js?v=20260702-notificacoes"></script>
-    <script src="js/dirigentes.js?v=20261022-salvar-mensagem"></script>
+    <script src="js/dirigentes.js?v=20261227-eac"></script>
     <script src="js/tabelas-responsivas.js?v=20260702-cards-mobile"></script>
 </body>
 </html>

@@ -24,6 +24,7 @@ async function obterTaxasPorMovimento(database) {
   return {
     EC: precos.jovem,
     EJC: precos.jovem,
+    EAC: precos.jovem,
     ECC: precos.casal,
     'JOVENS EJC CASADOS': precos.casal,
     ECRI: precos.crianca

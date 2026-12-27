@@ -1095,7 +1095,7 @@ function obterNomeCrachaRelatorioEscrita(pessoa) {
     const nomeCompleto = String(pessoa.nome_completo || '').trim().replace(/\s+/g, ' ');
     const nomeCracha = String(pessoa.nome_cracha || '').trim().replace(/\s+/g, ' ');
     const movimento = String(pessoa.movimento_origem || '').trim().toUpperCase();
-    if (!['ECRI', 'EC', 'EJC'].includes(movimento)) return nomeCracha || nomeCompleto;
+    if (!['ECRI', 'EC', 'EJC', 'EAC'].includes(movimento)) return nomeCracha || nomeCompleto;
     const partes = nomeCompleto.split(' ').filter(Boolean);
     const preposicoes = ['DE', 'DA', 'DO', 'DAS', 'DOS'];
     if (nomeCracha && normalizarTextoFiltroCoordenador(nomeCracha) !== normalizarTextoFiltroCoordenador(nomeCompleto)) {

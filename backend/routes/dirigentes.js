@@ -515,6 +515,7 @@ router.put('/configuracoes-encontro', verificarToken, verificarPerfil(['equipe_d
          WHEN 'ECRI' THEN ?
          WHEN 'EC' THEN ?
          WHEN 'EJC' THEN ?
+         WHEN 'EAC' THEN ?
          WHEN 'ECC' THEN ?
          WHEN 'JOVENS EJC CASADOS' THEN ?
          ELSE valor
@@ -522,7 +523,7 @@ router.put('/configuracoes-encontro', verificarToken, verificarPerfil(['equipe_d
        WHERE tipo = 'taxa' AND status = 'pendente'
          AND mercado_pago_payment_id IS NULL
          AND mercado_pago_preference_id IS NULL`,
-      [valorTaxaCrianca, valorTaxaJovem, valorTaxaJovem, valorTaxaCasal, valorTaxaCasal]
+      [valorTaxaCrianca, valorTaxaJovem, valorTaxaJovem, valorTaxaJovem, valorTaxaCasal, valorTaxaCasal]
     );
 
     await registrarHistorico(req.usuario.id, 'configuracoes_encontro_atualizadas', {
@@ -1743,6 +1744,7 @@ router.get('/relatorio/geral', verificarToken, verificarPerfil(['equipe_dirigent
           equipe,
           ec: 0,
           ejc: 0,
+          eac: 0,
           ecc: 0,
           jovensEjcCasados: 0,
           ecri: 0,
@@ -1759,6 +1761,9 @@ router.get('/relatorio/geral', verificarToken, verificarPerfil(['equipe_dirigent
         acc[equipe].totalPonderado += 1;
       } else if (movimento === 'EJC') {
         acc[equipe].ejc += 1;
+        acc[equipe].totalPonderado += 1;
+      } else if (movimento === 'EAC') {
+        acc[equipe].eac += 1;
         acc[equipe].totalPonderado += 1;
       } else if (movimento === 'ECC') {
         acc[equipe].ecc += 1;

@@ -132,6 +132,38 @@ test('área dos movimentos', async t => {
     assert.deepEqual([vistaEc.status, vistaEc.equipe], ['', ''], 'situação no ECC não aparece para o EC');
   });
 
+  await t.test('EAC cadastra pessoas e só quem pode as vê', async () => {
+    await liberar('EAC');
+    const tokenEac = (await entrar('EAC')).corpo.token;
+    const cadastrar = (quem, extra) => api('/movimentos/pessoas', {
+      token: quem, metodo: 'POST',
+      dados: { nome_completo: 'adolescente  teste', telefone: '83944444444', paroquia: 'Guia', ano_encontro: '2025', movimento_origem: 'ECC', ...extra }
+    });
+    assert.equal((await cadastrar(tokenEac, { nome_completo: 'SO' })).status, 400);
+    assert.equal((await cadastrar(tokenEac, { ano_encontro: '' })).status, 400);
+    const { status, corpo } = await cadastrar(tokenEac);
+    assert.equal(status, 201);
+    assert.deepEqual([corpo.nome_completo, corpo.movimento_origem], ['ADOLESCENTE TESTE', 'EAC']);
+    assert.equal((await cadastrar(tokenEac)).status, 400, 'telefone repetido');
+    assert.equal((await cadastrar(token, { telefone: '83933333333' })).status, 400, 'ECC exige casal');
+
+    const ve = async quem => (await api('/movimentos/pessoas', { token: quem })).corpo.some(p => p.nome_completo === 'ADOLESCENTE TESTE');
+    assert.equal(await ve(tokenEac), true);
+    assert.equal(await ve(token), false);
+    const participacao = await api(`/movimentos/pessoas/externo/${corpo.id}/participacao`, { token: tokenEac, metodo: 'PUT', dados: { status: 'confirmado' } });
+    assert.equal(participacao.status, 200);
+    const ecri = (await api('/dirigentes/pessoas-externas', { token: tokenEcri })).corpo;
+    assert.ok(ecri.some(p => p.nome_completo === 'ADOLESCENTE TESTE'));
+  });
+
+  await t.test('cadastro público aceita EAC, com taxa de jovem', async () => {
+    const { movimentoOrigemValido } = require('../backend/utils/movimentoOrigem');
+    const { obterTaxasPorMovimento } = require('../backend/utils/precoTaxa');
+    assert.equal(movimentoOrigemValido('eac'), true);
+    const taxas = await obterTaxasPorMovimento(database);
+    assert.equal(taxas.EAC, taxas.EJC);
+  });
+
   await t.test('ECRI não exclui quem é usado por outro movimento', async () => {
     const excluir = (caminho, quem) => api(caminho, { token: quem, metodo: 'DELETE' });
     assert.equal((await excluir(`/dirigentes/usuarios/${casal}`, tokenEcri)).status, 409);

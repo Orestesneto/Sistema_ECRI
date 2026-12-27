@@ -14,6 +14,7 @@ let pagamentosMercadoPagoBloqueados = false;
 const TAXAS_POR_MOVIMENTO = {
     EC: 25,
     EJC: 25,
+    EAC: 25,
     ECC: 30,
     'JOVENS EJC CASADOS': 30,
     ECRI: 15

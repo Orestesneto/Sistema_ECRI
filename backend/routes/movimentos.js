@@ -5,7 +5,8 @@ const { obterConfiguracao, salvarConfiguracao } = require('../utils/configuracoe
 const { apenasNumeros } = require('../utils/cpf');
 const { EQUIPES } = require('../utils/equipes');
 const { registrarHistorico } = require('../utils/historico');
-const { normalizarMovimentoOrigem } = require('../utils/movimentoOrigem');
+const { normalizarAnoEncontro, anoEncontroValido } = require('../utils/anoEncontro');
+const { normalizarMovimentoOrigem, movimentoOrigemCasal } = require('../utils/movimentoOrigem');
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../utils/telefone');
 const { COLUNA_POR_TIPO, filtroPessoasVisiveis } = require('../utils/acessoMovimentos');
@@ -56,6 +57,13 @@ async function verificarDirigenteMovimento(req, res, next) {
     console.error(err);
     res.status(500).json({ erro: 'Erro ao validar sessão' });
   }
+}
+
+// A mensagem original cita o nome do outro cadastro, que pode não ser visível aqui.
+async function erroTelefone(telefone, movimentoOrigem, opcoes) {
+  const { valido, erro } = await validarTelefoneUnico(database, telefone, movimentoOrigem, opcoes);
+  if (valido) return '';
+  return erro.startsWith('Telefone já cadastrado') ? 'Telefone já usado em outro cadastro' : erro;
 }
 
 // Mesma resposta para pessoa inexistente e fora do alcance do movimento.
@@ -146,6 +154,39 @@ router.get('/pessoas', rota(async (req, res) => {
   res.json(pessoas);
 }));
 
+// Cadastra quem fez o encontro deste movimento. A pessoa entra no cadastro compartilhado.
+router.post('/pessoas', rota(async (req, res) => {
+  const nome = String(req.body.nome_completo || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const telefone = normalizarCampoTelefoneContato(req.body.telefone);
+  const paroquia = normalizarParoquia(req.body.paroquia);
+  if (!nome.includes(' ') || nome.length > 150) return res.status(400).json({ erro: 'Informe o nome completo' });
+  if (movimentoOrigemCasal(req.movimento) && !nome.includes(' E ')) {
+    return res.status(400).json({ erro: 'Informe o casal no formato MARIDO E ESPOSA' });
+  }
+  if (!paroquiaValida(paroquia)) return res.status(400).json({ erro: 'Informe a paróquia' });
+  if (!anoEncontroValido(req.body.ano_encontro)) return res.status(400).json({ erro: 'Ano do encontro inválido' });
+  const erro = await erroTelefone(telefone, req.movimento);
+  if (erro) return res.status(400).json({ erro });
+
+  const pessoa = {
+    nome_completo: nome, telefone, paroquia, movimento_origem: req.movimento,
+    ano_encontro: normalizarAnoEncontro(req.body.ano_encontro)
+  };
+  const id = await database.transaction(async () => {
+    const { lastID } = await database.run(
+      `INSERT INTO pessoas_externas (
+         nome_completo, nome_cracha, telefone, paroquia, movimento_origem, ano_encontro, equipe, criado_por
+       ) VALUES (?, ?, ?, ?, ?, ?, 'SEM EQUIPE', ?)`,
+      [nome, nome, telefone, paroquia, req.movimento, pessoa.ano_encontro, req.dirigente.id]
+    );
+    await registrarHistorico(req.dirigente.id, 'pessoa_cadastrada_por_movimento', {
+      movimento: req.movimento, criado_por: req.dirigente.id, pessoa_id: lastID, nome_completo: nome
+    }, { obrigatorio: true });
+    return lastID;
+  });
+  res.status(201).json({ ...pessoa, id, tipo: 'externo', status: '', equipe: '' });
+}));
+
 router.put('/pessoas/:tipo/:id/contato', carregarPessoa, rota(async (req, res) => {
   const { tipo } = req.params;
   const telefone = normalizarCampoTelefoneContato(req.body.telefone);
@@ -153,15 +194,11 @@ router.put('/pessoas/:tipo/:id/contato', carregarPessoa, rota(async (req, res) =
   if (!paroquiaValida(paroquia)) return res.status(400).json({ erro: 'Informe a paróquia' });
 
   if (telefone !== normalizarCampoTelefoneContato(req.pessoa.telefone)) {
-    const validacao = await validarTelefoneUnico(database, telefone, req.pessoa.movimento_origem, {
+    const erro = await erroTelefone(telefone, req.pessoa.movimento_origem, {
       ignorarUsuarioId: tipo === 'usuario' ? req.pessoa.id : null,
       ignorarPessoaExternaId: tipo === 'externo' ? req.pessoa.id : null
     });
-    if (!validacao.valido) {
-      // A mensagem original cita o nome do outro cadastro, que pode não ser visível aqui.
-      const duplicado = validacao.erro.startsWith('Telefone já cadastrado');
-      return res.status(400).json({ erro: duplicado ? 'Telefone já usado em outro cadastro' : validacao.erro });
-    }
+    if (erro) return res.status(400).json({ erro });
   }
 
   await database.transaction(async () => {

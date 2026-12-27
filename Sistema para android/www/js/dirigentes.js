@@ -558,6 +558,7 @@ function renderizarResumoEquipes(equipesResumo) {
     const totais = equipesResumo.reduce((acc, item) => {
         const casais = Number(item.ecc || 0) + Number(item.jovensEjcCasados || 0);
         acc.ejc += Number(item.ejc || 0);
+        acc.eac += Number(item.eac || 0);
         acc.ec += Number(item.ec || 0);
         acc.casais += casais;
         acc.ecri += Number(item.ecri || 0);
@@ -565,6 +566,7 @@ function renderizarResumoEquipes(equipesResumo) {
         return acc;
     }, {
         ejc: 0,
+        eac: 0,
         ec: 0,
         casais: 0,
         ecri: 0,
@@ -578,6 +580,7 @@ function renderizarResumoEquipes(equipesResumo) {
                 <td><strong>${escapeHtml(item.equipe)}</strong></td>
                 <td>${Number(item.ecri || 0)}</td>
                 <td>${Number(item.ejc || 0)}</td>
+                <td>${Number(item.eac || 0)}</td>
                 <td>${Number(item.ec || 0)}</td>
                 <td>${casais}</td>
                 <td><strong>${Number(item.totalPonderado || 0)}</strong></td>
@@ -597,6 +600,7 @@ function renderizarResumoEquipes(equipesResumo) {
                     <th>Equipe</th>
                     <th>ECRI</th>
                     <th>EJC</th>
+                    <th>EAC</th>
                     <th>EC</th>
                     <th>Casais</th>
                     <th>Total ponderado</th>
@@ -609,6 +613,7 @@ function renderizarResumoEquipes(equipesResumo) {
                     <th>Total</th>
                     <th>${totais.ecri}</th>
                     <th>${totais.ejc}</th>
+                    <th>${totais.eac}</th>
                     <th>${totais.ec}</th>
                     <th>${totais.casais}</th>
                     <th>${totais.totalPonderado}</th>
