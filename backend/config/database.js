@@ -1,6 +1,7 @@
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const { AsyncLocalStorage } = require('async_hooks');
+const { criarTabelasMovimentos } = require('../utils/acessoMovimentos');
 const transacaoAtual = new AsyncLocalStorage();
 let sqlitePath;
 
@@ -560,6 +561,7 @@ async function initPostgres() {
   `);
 
   await corrigirMovimentoOrigemCadastrosEc();
+  await criarTabelasMovimentos({ executar, obter, usingPostgres });
 
   if (process.env.SKIP_DB_SEED !== '1') {
     await seedDirigenteInicial();
@@ -753,6 +755,7 @@ async function initSqlite() {
   await executar(`CREATE TABLE IF NOT EXISTS almoxarifado_aceites (protocolo_id INTEGER PRIMARY KEY, codigo TEXT UNIQUE NOT NULL, usuario_id INTEGER, data_criacao DATETIME DEFAULT CURRENT_TIMESTAMP, data_aceite DATETIME, ip_aceite TEXT, navegador_aceite TEXT, FOREIGN KEY(protocolo_id) REFERENCES almoxarifado_protocolos(id), FOREIGN KEY(usuario_id) REFERENCES usuarios(id))`);
 
   await corrigirMovimentoOrigemCadastrosEc();
+  await criarTabelasMovimentos({ executar, obter, usingPostgres });
 
   if (process.env.SKIP_DB_SEED !== '1') {
     await seedDirigenteInicial();
