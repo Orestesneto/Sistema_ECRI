@@ -128,20 +128,12 @@ async function salvarPessoa(caminho, dados, mensagem) {
 
 aoEnviar('formEntrar', async formulario => {
     const { token } = await chamar('/login', 'POST', {
-        movimento: $('movimento').value, cpf: $('cpf').value, senha: $('senha').value
+        movimento: $('movimento').value, cpf: $('cpf').value, data_nascimento: $('dataNascimento').value
     });
     sessionStorage.setItem(CHAVE_TOKEN, token);
     formulario.reset();
     avisar('');
     await abrirArea();
-});
-
-aoEnviar('formAtivar', async formulario => {
-    const { mensagem } = await chamar('/ativar', 'POST', {
-        cpf: $('cpfAtivar').value, codigo: $('codigo').value, senha: $('novaSenha').value
-    });
-    formulario.reset();
-    avisar(mensagem);
 });
 
 aoEnviar('formConfiguracoes', async () => {

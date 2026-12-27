@@ -12,7 +12,6 @@ const { obterConfiguracao, salvarConfiguracao } = require('../utils/configuracoe
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { apenasNumeros, cpfValido } = require('../utils/cpf');
 const { MOVIMENTOS_COM_AREA_PROPRIA, mensagemSeParticipaDeOutroMovimento } = require('../utils/acessoMovimentos');
-const { gerarCodigoAtivacao } = require('../utils/credenciaisMovimento');
 const {
   VALOR_BLUSA_UNICA,
   VALOR_BLUSA_MULTIPLA,
@@ -423,11 +422,9 @@ router.put('/blusas/:id/valor', verificarTokenDesenvolvimento, async (req, res) 
 router.get('/movimentos/dirigentes', verificarTokenDesenvolvimento, async (req, res) => {
   try {
     const dirigentes = await database.all(`
-      SELECT u.id AS usuario_id, u.nome_completo, mp.movimento,
-             CASE WHEN c.senha_hash IS NULL THEN 0 ELSE 1 END AS ativado
+      SELECT u.id AS usuario_id, u.nome_completo, mp.movimento
       FROM movimento_participacoes mp
       JOIN usuarios u ON u.id = mp.usuario_id
-      LEFT JOIN credenciais_movimento c ON c.usuario_id = u.id
       WHERE mp.perfil = 'equipe_dirigente'
       ORDER BY mp.movimento, u.nome_completo
     `);
@@ -451,17 +448,14 @@ router.post('/movimentos/dirigentes', verificarTokenDesenvolvimento, async (req,
       return res.status(404).json({ erro: 'Nenhum cadastro com este CPF. A pessoa precisa se cadastrar antes' });
     }
 
-    const codigo = await database.transaction(async () => {
-      await database.run(
-        `INSERT INTO movimento_participacoes (usuario_id, movimento, perfil, status)
-         VALUES (?, ?, 'equipe_dirigente', 'confirmado')
-         ON CONFLICT (movimento, usuario_id) DO UPDATE SET perfil = excluded.perfil`,
-        [usuario.id, movimento]
-      );
-      return gerarCodigoAtivacao(database, usuario.id);
-    });
+    await database.run(
+      `INSERT INTO movimento_participacoes (usuario_id, movimento, perfil, status)
+       VALUES (?, ?, 'equipe_dirigente', 'confirmado')
+       ON CONFLICT (movimento, usuario_id) DO UPDATE SET perfil = excluded.perfil`,
+      [usuario.id, movimento]
+    );
     await registrarHistorico(usuario.id, 'dirigente_movimento_liberado', { movimento, alterado_por: req.dev.usuario });
-    res.status(201).json({ nome_completo: usuario.nome_completo, movimento, codigo });
+    res.status(201).json({ nome_completo: usuario.nome_completo, movimento });
   } catch (err) {
     console.error(err);
     res.status(500).json({ erro: 'Erro ao liberar dirigente' });

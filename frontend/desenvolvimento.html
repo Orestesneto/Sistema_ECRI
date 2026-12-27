@@ -64,7 +64,7 @@
                 <div class="tab-content">
                     <div class="tab-pane fade" id="painelMovimentosDev" role="tabpanel">
                         <h2 class="h5">Dirigentes dos movimentos</h2>
-                        <p class="text-muted">A pessoa já deve ter cadastro. Envie a ela o código gerado: ele vale por 7 dias e serve para criar a senha em <a href="movimento.html">movimento.html</a>.</p>
+                        <p class="text-muted">A pessoa já deve ter cadastro. Depois de liberada, ela entra em <a href="movimento.html">movimento.html</a> com CPF e data de nascimento.</p>
                         <form id="formDirigenteMovimentoDev" class="row g-2 align-items-end mb-3">
                             <div class="col-md-4">
                                 <label class="form-label" for="cpfDirigenteMovimentoDev">CPF</label>
@@ -75,10 +75,10 @@
                                 <select class="form-select" id="movimentoDirigenteDev" required></select>
                             </div>
                             <div class="col-md-3">
-                                <button type="submit" class="btn btn-primary w-100">Gerar código</button>
+                                <button type="submit" class="btn btn-primary w-100">Liberar acesso</button>
                             </div>
                         </form>
-                        <div class="alert alert-success" id="codigoMovimentoDev" role="status" hidden></div>
+                        <div class="alert alert-success" id="avisoMovimentoDev" role="status" hidden></div>
                         <div id="listaDirigentesMovimentoDev"></div>
                     </div>
 

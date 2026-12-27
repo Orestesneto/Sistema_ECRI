@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 process.env.DATABASE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ecri-area-')), 'teste.db');
 process.env.SKIP_DB_SEED = '1';
@@ -14,6 +15,7 @@ const app = require('../backend/server');
 const database = require('../backend/config/database');
 
 const CPF = '52998224725';
+const NASCIMENTO = '15031980';
 let base;
 
 async function api(caminho, { token, metodo = 'GET', dados } = {}) {
@@ -28,8 +30,8 @@ async function api(caminho, { token, metodo = 'GET', dados } = {}) {
 async function criarUsuario(nome, movimento, telefone, extra = {}) {
   const { lastID } = await database.run(
     `INSERT INTO usuarios (email, senha, nome_completo, nome_cracha, telefone, paroquia, movimento_origem, cpf, perfil, status, equipe, restricao_medica)
-     VALUES (?, 'x', ?, 'X', ?, 'GUIA', ?, ?, ?, 'confirmado', 'Escrita', 'asma')`,
-    [`${nome}@teste`, nome, telefone, movimento, extra.cpf || null, extra.perfil || 'equipista']
+     VALUES (?, ?, ?, 'X', ?, 'GUIA', ?, ?, ?, 'confirmado', 'Escrita', 'asma')`,
+    [`${nome}@teste`, await bcrypt.hash(NASCIMENTO, 4), nome, telefone, movimento, extra.cpf || null, extra.perfil || 'equipista']
   );
   return lastID;
 }
@@ -48,22 +50,20 @@ test('área dos movimentos', async t => {
   const tokenEcri = jwt.sign({ id: admin, perfil: 'equipe_dirigente' }, process.env.JWT_SECRET);
   const dev = (await api('/desenvolvimento/login', { metodo: 'POST', dados: { usuario: 'dev', senha: 'dev-teste' } })).corpo.token;
   const liberar = movimento => api('/desenvolvimento/movimentos/dirigentes', { token: dev, metodo: 'POST', dados: { cpf: CPF, movimento } });
-  const ativar = (codigo, senha) => api('/movimentos/ativar', { metodo: 'POST', dados: { cpf: CPF, codigo, senha } });
-  const entrar = (movimento, senha) => api('/movimentos/login', { metodo: 'POST', dados: { cpf: CPF, movimento, senha } });
+  const entrar = (movimento, data = NASCIMENTO, cpf = CPF) => api('/movimentos/login', { metodo: 'POST', dados: { cpf, movimento, data_nascimento: data } });
   let token;
 
-  await t.test('primeiro acesso exige código de uso único', async () => {
+  await t.test('entra com CPF e data de nascimento só no movimento liberado', async () => {
+    assert.equal((await entrar('ECC')).status, 401, 'ainda não liberado');
     assert.equal((await liberar('ECRI')).status, 400);
-    const { status, corpo } = await liberar('ECC');
-    assert.equal(status, 201);
+    assert.equal((await liberar('ECC')).status, 201);
     assert.equal((await entrar('ECC', '01012000')).status, 401);
-    assert.equal((await ativar('ERRADO', 'senha-forte')).status, 400);
-    assert.equal((await ativar(corpo.codigo, 'curta')).status, 400);
-    assert.equal((await ativar(corpo.codigo.toLowerCase(), 'senha-forte')).status, 200);
-    assert.equal((await ativar(corpo.codigo, 'outra-senha')).status, 400);
-    assert.equal((await entrar('EJC', 'senha-forte')).status, 401, 'só entra no movimento liberado');
-    token = (await entrar('ECC', 'senha-forte')).corpo.token;
-    assert.ok(token);
+    assert.equal((await entrar('ECC', '')).status, 401);
+    assert.equal((await entrar('EJC')).status, 401);
+    assert.equal((await entrar('ECRI')).status, 401);
+    const { status, corpo } = await entrar('ecc', '15/03/1980', '529.982.247-25');
+    assert.equal(status, 200);
+    token = corpo.token;
   });
 
   await t.test('sessões do ECRI e dos movimentos não se misturam', async () => {
@@ -125,13 +125,11 @@ test('área dos movimentos', async t => {
     assert.equal((await salvar({ valor_taxa: '' })).status, 400);
     assert.deepEqual((await salvar()).corpo, { ...dados, valor_taxa: 80.5, valor_blusa: 40 });
 
-    await ativar((await liberar('EC')).corpo.codigo, 'senha-nova-1');
-    assert.equal((await api('/movimentos/sessao', { token })).status, 401, 'trocar a senha encerra sessões');
-    const tokenEc = (await entrar('EC', 'senha-nova-1')).corpo.token;
+    await liberar('EC');
+    const tokenEc = (await entrar('EC')).corpo.token;
     assert.equal((await api('/movimentos/sessao', { token: tokenEc })).corpo.configuracoes.nome_encontro, 'EC');
     const vistaEc = (await api('/movimentos/pessoas', { token: tokenEc })).corpo.find(p => p.id === casal);
     assert.deepEqual([vistaEc.status, vistaEc.equipe], ['', ''], 'situação no ECC não aparece para o EC');
-    token = (await entrar('ECC', 'senha-nova-1')).corpo.token;
   });
 
   await t.test('ECRI não exclui quem é usado por outro movimento', async () => {
@@ -146,8 +144,8 @@ test('área dos movimentos', async t => {
     assert.equal((await api('/movimentos/pessoas', { token })).status, 401);
   });
 
-  await t.test('cinco senhas erradas bloqueiam a conta', async () => {
-    for (let i = 0; i < 5; i += 1) assert.equal((await entrar('EC', 'errada')).status, 401);
-    assert.equal((await entrar('EC', 'senha-nova-1')).status, 429);
+  await t.test('cinco datas erradas bloqueiam a conta', async () => {
+    for (let i = 0; i < 5; i += 1) assert.equal((await entrar('EC', '01011900')).status, 401);
+    assert.equal((await entrar('EC')).status, 429);
   });
 });

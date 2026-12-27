@@ -21,7 +21,7 @@ async function carregarDirigentesMovimentoDev() {
         const item = document.createElement('li');
         item.className = 'list-group-item d-flex justify-content-between align-items-center gap-2';
         const texto = document.createElement('span');
-        texto.textContent = `${dirigente.movimento} · ${dirigente.nome_completo}${Number(dirigente.ativado) ? '' : ' (aguardando criar senha)'}`;
+        texto.textContent = `${dirigente.movimento} · ${dirigente.nome_completo}`;
         const remover = document.createElement('button');
         remover.type = 'button';
         remover.className = 'btn btn-sm btn-outline-danger';
@@ -46,7 +46,7 @@ async function carregarDirigentesMovimentoDev() {
 
 document.getElementById('formDirigenteMovimentoDev')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const aviso = document.getElementById('codigoMovimentoDev');
+    const aviso = document.getElementById('avisoMovimentoDev');
     aviso.hidden = true;
     try {
         const data = await chamarMovimentosDev('', {
@@ -56,7 +56,7 @@ document.getElementById('formDirigenteMovimentoDev')?.addEventListener('submit',
                 movimento: document.getElementById('movimentoDirigenteDev').value
             })
         });
-        aviso.textContent = `Código de ${data.nome_completo} (${data.movimento}): ${data.codigo}. Copie agora, ele não será mostrado de novo.`;
+        aviso.textContent = `${data.nome_completo} já pode entrar como dirigente do ${data.movimento}.`;
         aviso.hidden = false;
         e.target.reset();
         await carregarDirigentesMovimentoDev();

@@ -65,15 +65,11 @@ async function criarTabelasMovimentos({ executar, obter, usingPostgres }) {
   `);
 
   await executar(`
-    CREATE TABLE IF NOT EXISTS credenciais_movimento (
+    CREATE TABLE IF NOT EXISTS tentativas_login_movimento (
       id ${id},
       usuario_id INTEGER UNIQUE NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-      senha_hash TEXT,
-      codigo_hash TEXT,
-      codigo_expira BIGINT,
       tentativas INTEGER NOT NULL DEFAULT 0,
-      bloqueado_ate BIGINT NOT NULL DEFAULT 0,
-      versao INTEGER NOT NULL DEFAULT 1
+      bloqueado_ate BIGINT NOT NULL DEFAULT 0
     )
   `);
 

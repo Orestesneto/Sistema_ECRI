@@ -8,12 +8,8 @@ const { registrarHistorico } = require('../utils/historico');
 const { normalizarMovimentoOrigem } = require('../utils/movimentoOrigem');
 const { normalizarParoquia, paroquiaValida } = require('../utils/paroquia');
 const { validarTelefoneUnico, normalizarCampoTelefoneContato } = require('../utils/telefone');
-const {
-  COLUNA_POR_TIPO, MOVIMENTOS_COM_AREA_PROPRIA, filtroPessoasVisiveis
-} = require('../utils/acessoMovimentos');
-const {
-  TAMANHO_MINIMO_SENHA, assinarSessao, lerSessao, ativarSenha, autenticar
-} = require('../utils/credenciaisMovimento');
+const { COLUNA_POR_TIPO, filtroPessoasVisiveis } = require('../utils/acessoMovimentos');
+const { assinarSessao, lerSessao, autenticar } = require('../utils/credenciaisMovimento');
 
 const router = express.Router();
 const TABELA_POR_TIPO = { usuario: 'usuarios', externo: 'pessoas_externas' };
@@ -31,16 +27,15 @@ const rota = acao => async (req, res) => {
 
 function obterDirigente(usuarioId, movimento) {
   return database.get(
-    `SELECT u.id, u.nome_completo, c.versao
+    `SELECT u.id, u.nome_completo
      FROM movimento_participacoes mp
      JOIN usuarios u ON u.id = mp.usuario_id
-     JOIN credenciais_movimento c ON c.usuario_id = u.id
      WHERE mp.usuario_id = ? AND mp.movimento = ? AND mp.perfil = 'equipe_dirigente'`,
     [usuarioId, movimento]
   );
 }
 
-// Confere no banco a cada chamada: remover o acesso ou trocar a senha vale na hora.
+// Confere no banco a cada chamada: remover o acesso vale na hora.
 async function verificarDirigenteMovimento(req, res, next) {
   let sessao;
   try {
@@ -51,7 +46,7 @@ async function verificarDirigenteMovimento(req, res, next) {
 
   try {
     const dirigente = await obterDirigente(sessao.id, sessao.movimento);
-    if (!dirigente || Number(dirigente.versao) !== Number(sessao.versao)) {
+    if (!dirigente) {
       return res.status(401).json({ erro: 'Sessão inválida ou expirada' });
     }
     req.movimento = sessao.movimento;
@@ -102,30 +97,20 @@ function lerValor(valor) {
   return Number.isFinite(numero) && numero >= 0 && numero <= 100000 ? Math.round(numero * 100) / 100 : null;
 }
 
-router.post('/ativar', rota(async (req, res) => {
-  const senha = String(req.body.senha || '');
-  // bcrypt ignora o que passa de 72 bytes.
-  if (senha.length < TAMANHO_MINIMO_SENHA || Buffer.byteLength(senha) > 72) {
-    return res.status(400).json({ erro: `A senha deve ter de ${TAMANHO_MINIMO_SENHA} a 72 caracteres` });
-  }
-  if (!await ativarSenha(database, apenasNumeros(req.body.cpf), req.body.codigo, senha)) {
-    return res.status(400).json({ erro: 'CPF ou código inválido, ou código vencido' });
-  }
-  res.json({ mensagem: 'Senha criada. Agora você já pode entrar' });
-}));
-
 router.post('/login', rota(async (req, res) => {
   const movimento = normalizarMovimentoOrigem(req.body.movimento);
-  const acesso = await autenticar(database, apenasNumeros(req.body.cpf), req.body.senha);
+  const acesso = await autenticar(database, {
+    cpf: apenasNumeros(req.body.cpf),
+    dataNascimento: apenasNumeros(req.body.data_nascimento),
+    movimento
+  });
   if (acesso.bloqueado) {
     return res.status(429).json({ erro: 'Muitas tentativas. Aguarde 15 minutos' });
   }
-  const dirigente = acesso.usuarioId && MOVIMENTOS_COM_AREA_PROPRIA.includes(movimento)
-    && await obterDirigente(acesso.usuarioId, movimento);
-  if (!dirigente) {
-    return res.status(401).json({ erro: 'CPF, senha ou movimento incorretos' });
+  if (!acesso.usuarioId) {
+    return res.status(401).json({ erro: 'CPF, data de nascimento ou movimento incorretos' });
   }
-  res.json({ token: assinarSessao({ usuarioId: dirigente.id, movimento, versao: dirigente.versao }) });
+  res.json({ token: assinarSessao({ usuarioId: acesso.usuarioId, movimento }) });
 }));
 
 router.use(verificarDirigenteMovimento);
