@@ -48,13 +48,59 @@ async function carregarDirigentesMovimentoDev() {
                 avisarMovimentoDev(err.message, 'danger');
             }
         });
-        item.append(texto, remover);
+        const log = document.createElement('button');
+        log.type = 'button';
+        log.className = 'btn btn-sm btn-outline-secondary';
+        log.textContent = 'Log';
+        log.setAttribute('aria-label', `Log de login de ${dirigente.nome_completo}`);
+        log.addEventListener('click', () => abrirLoginsDev(dirigente));
+        const acoes = document.createElement('div');
+        acoes.className = 'd-flex flex-wrap justify-content-end gap-2';
+        acoes.append(log, remover);
+        item.append(texto, acoes);
         lista.append(item);
     }
     const vazio = document.createElement('p');
     vazio.className = 'text-muted';
     vazio.textContent = 'Nenhum dirigente liberado ainda.';
     document.getElementById('listaDirigentesMovimentoDev').replaceChildren(dirigentes.length ? lista : vazio);
+}
+
+let loginsAbertosDev = 0;
+
+async function abrirLoginsDev(dirigente) {
+    const abertura = ++loginsAbertosDev;
+    const conteudo = document.getElementById('conteudoLoginsDev');
+    document.getElementById('nomeLoginsDev').textContent = dirigente.nome_completo;
+    conteudo.textContent = 'Carregando...';
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalLoginsDev')).show();
+    try {
+        const { total, logins } = await chamarMovimentosDev(`/dirigentes/${dirigente.usuario_id}/logins`);
+        if (abertura !== loginsAbertosDev) return;
+        if (!logins.length) {
+            conteudo.textContent = 'Nenhum login registrado desde que este registro foi criado.';
+            return;
+        }
+        const resumo = document.createElement('p');
+        resumo.textContent = `Total de logins: ${total}${total > logins.length ? ` (mostrando os ${logins.length} mais recentes)` : ''}`;
+        const tabela = document.createElement('table');
+        tabela.className = 'table table-sm mb-0';
+        const cabecalho = tabela.createTHead().insertRow();
+        ['Data e hora', 'Entrou em'].forEach(titulo => {
+            const celula = document.createElement('th');
+            celula.textContent = titulo;
+            cabecalho.append(celula);
+        });
+        const corpo = tabela.createTBody();
+        logins.forEach(login => {
+            const linha = corpo.insertRow();
+            linha.insertCell().textContent = new Date(login.entrou_em).toLocaleString('pt-BR');
+            linha.insertCell().textContent = login.movimento;
+        });
+        conteudo.replaceChildren(resumo, tabela);
+    } catch (err) {
+        if (abertura === loginsAbertosDev) conteudo.textContent = err.message;
+    }
 }
 
 function avisarMovimentoDev(mensagem, tipo) {

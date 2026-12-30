@@ -562,6 +562,31 @@ test('área dos movimentos', async t => {
     await salvar({});
   });
 
+  await t.test('log de login: só de dirigentes, nas duas entradas, visível só no desenvolvimento', async () => {
+    const [cpfD, cpfE] = ['40150260393', '40251270408'];
+    const d = await criarUsuario('LOG DIRIGENTE', 'ECC', '83930000001', { cpf: cpfD });
+    const e = await criarUsuario('LOG EQUIPISTA', 'ECC', '83930000002', { cpf: cpfE });
+    for (const [id, perfil] of [[d, 'equipe_dirigente'], [e, 'equipista']]) {
+      await database.run("INSERT INTO movimento_participacoes (usuario_id, movimento, perfil, status) VALUES (?, 'ECC', ?, 'confirmado')", [id, perfil]);
+    }
+    const logins = async (id, quem = dev) => api(`/desenvolvimento/movimentos/dirigentes/${id}/logins`, { token: quem });
+    assert.deepEqual((await logins(d)).corpo, { total: 0, logins: [] });
+    const inicio = Date.now();
+    assert.equal((await entrar('ECC', '01011990', cpfD)).status, 401);
+    assert.equal((await entrar('ECC', NASCIMENTO, cpfD)).status, 200);
+    assert.equal((await api('/auth/login', { metodo: 'POST', dados: { cpf: cpfD, data_nascimento: NASCIMENTO } })).status, 200);
+    assert.equal((await entrar('ECC', NASCIMENTO, cpfE)).status, 200);
+    const { total, logins: lista } = (await logins(d)).corpo;
+    assert.deepEqual([total, lista.map(item => item.movimento)], [2, ['ECRI', 'ECC']], 'senha errada não conta');
+    assert.ok(lista.every(item => item.entrou_em >= inicio && item.entrou_em <= Date.now()));
+    assert.equal((await logins(e)).corpo.total, 0, 'equipista não é registrado');
+    assert.equal((await logins(d, tokenEcri)).status, 403);
+
+    await database.run('ALTER TABLE registros_login RENAME TO registros_login_fora');
+    assert.equal((await entrar('ECC', NASCIMENTO, cpfD)).status, 200, 'falha no registro não impede a entrada');
+    await database.run('ALTER TABLE registros_login_fora RENAME TO registros_login');
+  });
+
   await t.test('busca pessoas por nome, telefone ou CPF para definir o dirigente', async () => {
     const jose = await criarUsuario('JOSÉ DA CONCEIÇÃO', 'EC', '(83) 98877-6655', { cpf: '15350946056' });
     const semCpf = await criarUsuario('JOSE SEM CPF', 'EC', '83988770000');

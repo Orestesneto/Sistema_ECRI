@@ -16,6 +16,7 @@ const { COLUNA_POR_TIPO, filtroPessoasVisiveis } = require('../utils/acessoMovim
 const { validarResponsavel, salvarResponsavel } = require('../utils/responsavel');
 const criarRotasReunioes = require('./movimentosReunioes');
 const criarRotasEventos = require('./movimentosEventos');
+const { registrarLogin } = require('../utils/registroLogin');
 const { listarServicos } = require('../utils/encerramentoEvento');
 const { enviarFoto } = require('../utils/enviarFoto');
 const { assinarSessao, lerSessao, criarLinkFoto, lerLinkFoto, autenticar } = require('../utils/credenciaisMovimento');
@@ -166,6 +167,7 @@ router.post('/login', rota(async (req, res) => {
   if (!acesso.usuarioId) {
     return res.status(401).json({ erro: 'CPF, data de nascimento ou movimento incorretos' });
   }
+  await registrarLogin(acesso.usuarioId, movimento);
   res.json({ token: assinarSessao({ usuarioId: acesso.usuarioId, movimento }) });
 }));
 

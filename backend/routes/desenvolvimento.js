@@ -2,6 +2,7 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const database = require('../config/database');
+const { listarLogins } = require('../utils/registroLogin');
 const { normalizarMovimentoOrigem, movimentoOrigemValido } = require('../utils/movimentoOrigem');
 const { EQUIPES, normalizarEquipe, equipeValida } = require('../utils/equipes');
 const { normalizarExperienciaPerfil } = require('../utils/experienciaPerfil');
@@ -443,6 +444,15 @@ router.get('/movimentos/dirigentes', verificarTokenDesenvolvimento, async (req, 
   } catch (err) {
     console.error(err);
     res.status(500).json({ erro: 'Erro ao listar dirigentes dos movimentos' });
+  }
+});
+
+router.get('/movimentos/dirigentes/:usuario_id/logins', verificarTokenDesenvolvimento, async (req, res) => {
+  try {
+    res.json(await listarLogins(Number(req.params.usuario_id) || 0));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ erro: 'Erro ao carregar os logins' });
   }
 });
 

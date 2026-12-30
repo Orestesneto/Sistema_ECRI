@@ -14,6 +14,7 @@ const { obterConfiguracao, listarMovimentosEncerrados } = require('../utils/conf
 const { transferirVinculosParaUsuario } = require('../utils/acessoMovimentos');
 const { menorDeIdade, validarResponsavel, salvarResponsavel } = require('../utils/responsavel');
 const { verificarToken } = require('../middleware/auth');
+const { registrarLogin } = require('../utils/registroLogin');
 
 const router = express.Router();
 
@@ -252,6 +253,7 @@ router.post('/login', async (req, res) => {
       { expiresIn: '3650d' }
     );
 
+    await registrarLogin(usuario.id, 'ECRI');
     res.json({
       mensagem: 'Login realizado com sucesso',
       token,

@@ -151,6 +151,17 @@ async function criarTabelasMovimentos({ executar, obter, usingPostgres }) {
     )
   `);
 
+  // Quando cada dirigente entrou, em milissegundos para não depender do fuso do banco.
+  await executar(`
+    CREATE TABLE IF NOT EXISTS registros_login (
+      id ${id},
+      usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+      movimento TEXT NOT NULL,
+      entrou_em BIGINT NOT NULL
+    )
+  `);
+  await executar('CREATE INDEX IF NOT EXISTS idx_registros_login_usuario ON registros_login (usuario_id, entrou_em)');
+
   // Só na primeira carga: uma regra removida depois não pode voltar ao reiniciar.
   if (await obter('SELECT id FROM movimento_acessos LIMIT 1')) return;
   const pares = MOVIMENTOS_OPERACIONAIS.flatMap(
